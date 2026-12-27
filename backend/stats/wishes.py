@@ -114,10 +114,34 @@ def _details(data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _load_titles(client: Seerr, requests: Dict[str, Dict[str, Any]], known: Dict[str, Dict[str, Any]],
+                 now: float) -> Dict[str, Dict[str, Any]]:
+    """Details of titles that are new, and of series old enough to have gained episodes."""
+    found: Dict[str, Dict[str, Any]] = {}
+
+    def due(record: Dict[str, Any]) -> bool:
+        title = known.get(f"{record['type']}-{record['tmdb']}")
+        return not title or (record["type"] == "show" and now - title["fetched"] > _DETAILS_MAX_AGE)
+
+    def load(item: Tuple[str, int]) -> None:
+        kind, tmdb = item
+        try:
+            found[f"{kind}-{tmdb}"] = _details(client.details("tv" if kind == "show" else "movie", tmdb))
+        except ServiceError as exc:
+            logger.warning("No details for %s %s: %s", kind, tmdb, exc)
+
+    missing = {(r["type"], r["tmdb"]) for r in requests.values() if due(r)}
+    if missing:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(load, missing))
+    return found
+
+
 class Wishes:
     def __init__(self, path: str) -> None:
         self._path = path
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # guards the two dicts below, held only briefly
+        self._syncing = threading.Lock()
         self._synced = 0.0
         stored = read_json(path, {}) or {}
         self._requests: Dict[str, Dict[str, Any]] = stored.get("requests", {})
@@ -126,43 +150,37 @@ class Wishes:
     def sync(self, config: Dict[str, Any], force: bool = False) -> None:
         """Take over the current Seerr state; requests that vanished are marked as removed."""
         client = Seerr(config)
-        with self._lock:
+        # One sync at a time. Whoever comes meanwhile gets the previous list instead of waiting;
+        # only the very first load has nothing to show yet.
+        if not self._syncing.acquire(blocking=force or not self._requests):
+            return
+        try:
             if not force and self._synced and time.monotonic() - self._synced < _TTL:
                 return
-            plex_ids = {u["id"]: str(u["plexId"]) for u in client.users() if u.get("plexId")}
-            listed = client.requests()
-            now = time.time()
-            for request in listed:
-                record = _record(request, plex_ids)
-                if record:
-                    self._requests[str(request["id"])] = record  # replaces an earlier removed mark
-            # An empty Seerr after a reset must not turn every wish into a deleted one.
-            if listed:
-                present = {str(r["id"]) for r in listed}
-                for ident, record in self._requests.items():
-                    if ident not in present:
-                        record.setdefault("removed_at", now)
-            self._load_titles(client, now)
-            atomic_write_json(self._path, {"requests": self._requests, "titles": self._titles}, ensure_ascii=False)
+            self._sync(client)
             self._synced = time.monotonic()
+        finally:
+            self._syncing.release()
 
-    def _load_titles(self, client: Seerr, now: float) -> None:
-        def due(record: Dict[str, Any]) -> bool:
-            known = self._titles.get(f"{record['type']}-{record['tmdb']}")
-            return not known or (record["type"] == "show" and now - known["fetched"] > _DETAILS_MAX_AGE)
-
-        def load(item: Tuple[str, int]) -> None:
-            kind, tmdb = item
-            try:
-                data = client.details("tv" if kind == "show" else "movie", tmdb)
-                self._titles[f"{kind}-{tmdb}"] = _details(data)
-            except ServiceError as exc:
-                logger.warning("No details for %s %s: %s", kind, tmdb, exc)
-
-        missing = {(r["type"], r["tmdb"]) for r in self._requests.values() if due(r)}
-        if missing:
-            with ThreadPoolExecutor(max_workers=6) as pool:
-                list(pool.map(load, missing))
+    def _sync(self, client: Seerr) -> None:
+        plex_ids = {u["id"]: str(u["plexId"]) for u in client.users() if u.get("plexId")}
+        listed = client.requests()
+        now = time.time()
+        requests = {ident: dict(record) for ident, record in self._requests.items()}
+        for request in listed:
+            record = _record(request, plex_ids)
+            if record:
+                requests[str(request["id"])] = record  # replaces an earlier removed mark
+        # An empty Seerr after a reset must not turn every wish into a deleted one.
+        if listed:
+            present = {str(r["id"]) for r in listed}
+            for ident, record in requests.items():
+                if ident not in present:
+                    record.setdefault("removed_at", now)
+        titles = {**self._titles, **_load_titles(client, requests, self._titles, now)}
+        with self._lock:
+            self._requests, self._titles = requests, titles
+        atomic_write_json(self._path, {"requests": requests, "titles": titles}, ensure_ascii=False)
 
     def items(self, plays: List[Dict[str, Any]], user: Optional[str], machine_id: Optional[str]) -> List[Dict[str, Any]]:
         """Wishes of ``user`` (None = everyone), each with its state and link target."""
