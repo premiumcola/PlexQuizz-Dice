@@ -176,7 +176,7 @@ export default function QuizSection() {
       </div>
 
       {saved && (
-        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-semibold shadow-lg flex items-center gap-1.5">
+        <div className="fixed bottom-[var(--nav-space)] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-semibold shadow-lg flex items-center gap-1.5">
           <Check className="w-4 h-4" /> gespeichert
         </div>
       )}

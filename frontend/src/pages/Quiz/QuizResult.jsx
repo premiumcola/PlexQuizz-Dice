@@ -258,7 +258,7 @@ export default function QuizResult({ roundId }) {
   };
 
   return (
-    <div className="min-h-full bg-zinc-950 text-zinc-100">
+    <div className="min-h-full text-zinc-100">
       {accuracy >= 0.7 && <Confetti />}
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-6 sm:py-12">
         <div className="text-center">

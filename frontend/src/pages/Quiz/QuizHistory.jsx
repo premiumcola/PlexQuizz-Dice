@@ -178,7 +178,7 @@ export default function QuizHistory() {
   );
 
   return (
-    <div className="min-h-full bg-zinc-950 text-zinc-100">
+    <div className="min-h-full text-zinc-100">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-6 sm:py-10">
         <header className="mb-5 flex items-center gap-3">
           <button type="button" onClick={() => navigate('/quiz')} aria-label="Zurück"

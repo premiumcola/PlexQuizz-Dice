@@ -33,7 +33,7 @@ export function Card({ title, right = null, className = '', children }) {
     <section className={`rounded-3xl bg-zinc-900 p-4 sm:p-5 min-w-0 ${className}`}>
       {(title || right) && (
         <div className="flex items-center justify-between gap-3 mb-3 min-h-[24px]">
-          <h2 className="text-sm font-semibold text-zinc-300">{title}</h2>
+          <h2 className="text-lg font-bold text-zinc-100">{title}</h2>
           {right}
         </div>
       )}

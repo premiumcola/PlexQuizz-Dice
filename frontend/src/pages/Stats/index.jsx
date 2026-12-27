@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, BarChart3, Heart, Loader2, LogOut, Users } from 'lucide-react';
+import { AlertCircle, BarChart3, Heart, Loader2, Users } from 'lucide-react';
 import AppHeader from '../../components/AppHeader';
 import PlexLoginButton from '../../components/PlexLoginButton';
 import { getStatsUsers, getViewing, getWishes } from '../../api';
@@ -83,16 +83,11 @@ function StatsBody({ user, onExpired }) {
 }
 
 export default function Stats() {
-  const { user, loading, setUser, logout } = useAuth();
+  const { user, loading, setUser } = useAuth();
   const onExpired = useCallback(() => setUser(null), [setUser]);
-  const right = user && (
-    <button type="button" onClick={logout} aria-label="Abmelden" title={`${user.name} abmelden`} className="w-11 h-11 rounded-full bg-zinc-900 flex items-center justify-center text-zinc-400 active:text-zinc-100 lg:mr-0">
-      <LogOut className="w-5 h-5" />
-    </button>
-  );
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-8">
-      <AppHeader product="stats" rightSlot={right} />
+      <AppHeader product="stats" />
       {loading && <div className="py-24 flex justify-center"><Loader2 className="w-8 h-8 text-amber-400 animate-spin" /></div>}
       {!loading && !user && (
         <Card className="mt-6 py-12 text-center">

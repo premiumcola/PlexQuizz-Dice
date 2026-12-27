@@ -376,7 +376,7 @@ export default function Dice({ onNeedSettings }) {
         .glow-pulse { animation: glowPulse 0.9s ease-in-out infinite; }
         .dice-shake { display: inline-block; animation: diceShake 0.4s ease-in-out infinite; }
       `}</style>
-      <div className="flex flex-col min-h-full bg-zinc-950 text-zinc-100 relative overflow-x-clip">
+      <div className="flex flex-col min-h-full text-zinc-100 relative overflow-x-clip">
         {rolling && !reduceMotion && <div className="fixed inset-0 pointer-events-none rolling-bg" />}
         {fireworks && !reduceMotion && <Fireworks key={fireworksKey} />}
 
@@ -389,7 +389,7 @@ export default function Dice({ onNeedSettings }) {
                 onClick={() => setShowFiltersOnResult((s) => !s)}
                 aria-label={showFiltersOnResult ? 'Filter ausblenden' : 'Filter einblenden'}
                 aria-expanded={showFiltersOnResult}
-                className="relative shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl bg-zinc-900/70 text-zinc-300 active:scale-[0.96] transition-transform"
+                className="relative shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-full bg-zinc-800 text-zinc-300 active:scale-[0.96] transition-transform"
               >
                 <SlidersHorizontal className="w-5 h-5" />
                 {activeFilterCount > 0 && (

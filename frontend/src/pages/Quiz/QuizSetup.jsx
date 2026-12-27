@@ -151,14 +151,15 @@ export default function QuizSetup() {
   };
 
   return (
-    <div className="min-h-full bg-zinc-950 text-zinc-100">
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-[calc(env(safe-area-inset-bottom)+5rem)] lg:pb-12">
+    <div className="min-h-full text-zinc-100">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-6 lg:pb-12">
         <AppHeader
           product="quiz"
           rightSlot={(
             <button type="button" onClick={() => navigate('/quiz/history')}
-              className="min-h-[44px] px-3 rounded-xl bg-zinc-900 ring-1 ring-zinc-800 text-sm text-zinc-300 flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform">
-              <History className="w-4 h-4" /> Verlauf
+              aria-label="Verlauf"
+              className="w-11 h-11 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center shrink-0 active:scale-95 transition-transform">
+              <History className="w-5 h-5" />
             </button>
           )}
         />

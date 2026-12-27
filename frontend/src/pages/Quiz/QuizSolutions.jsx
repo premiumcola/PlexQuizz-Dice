@@ -28,7 +28,7 @@ export default function QuizSolutions({ roundId }) {
   const right = (solutions || []).filter((s) => s.correct).length;
 
   return (
-    <div className="min-h-full bg-zinc-950 text-zinc-100">
+    <div className="min-h-full text-zinc-100">
       <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-6 pb-10">
         <header className="mb-5 flex items-center gap-3">
           <button type="button" onClick={() => navigate('/quiz')} aria-label="Zurück"

@@ -20,15 +20,16 @@ html {
   background: #09090b;
 }
 
-/* Fraunces display faces. font-family is included so `font-display-tight`
-   works standalone, not only stacked on Tailwind's `font-display` utility. */
+/* Display faces for headings and big numbers: heavy Inter, close to the Plex app. */
 .font-display {
-  font-family: 'Fraunces', Georgia, serif;
-  font-variation-settings: 'opsz' 144, 'SOFT' 30, 'wght' 600;
+  font-variation-settings: 'opsz' 32;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 .font-display-tight {
-  font-family: 'Fraunces', Georgia, serif;
-  font-variation-settings: 'opsz' 144, 'SOFT' 0, 'wght' 700;
+  font-variation-settings: 'opsz' 32;
+  font-weight: 800;
+  letter-spacing: -0.03em;
 }
 
 /* Optical-size helpers for Inter body text (html baseline is opsz 18). */
@@ -65,7 +66,31 @@ body {
   min-height: var(--app-height, 100dvh);
   display: flex;
   flex-direction: column;
-  background: #09090b;
+  position: relative; /* anchor of the floating bar */
+  /* Like the Plex app: grey at the top left, fading to near black. */
+  background: radial-gradient(130% 75% at 0% 0%, #242427 0%, #131316 50%, #09090b 100%);
+}
+
+/* The floating bar on phones, and the room it takes at the end of every page. Desktop has its nav
+   in the corner instead. */
+:root {
+  --nav-bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - 0.75rem));
+  --nav-space: calc(var(--nav-bottom) + 64px + 1.25rem);
+}
+@media (min-width: 1024px) {
+  :root {
+    --nav-space: 1.5rem;
+  }
+}
+.nav-space {
+  padding-bottom: var(--nav-space);
+}
+.floating-nav {
+  bottom: var(--nav-bottom);
+  background: rgba(48, 48, 52, 0.78);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 
 /* Respect the iPhone home-indicator / notch safe areas. */

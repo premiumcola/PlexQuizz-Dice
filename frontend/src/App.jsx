@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { BarChart3, Dices, Target, Settings as SettingsIcon, AlertCircle, ArrowLeft, Lock } from 'lucide-react';
+import { BarChart3, Dices, Target, AlertCircle, ArrowLeft, Lock } from 'lucide-react';
 import Dice from './pages/Dice';
 import Settings from './pages/Settings';
 import Stats from './pages/Stats';
@@ -15,7 +15,6 @@ const TABS = [
   { id: 'stats', label: 'Stats', icon: BarChart3, path: '/stats' },
   { id: 'dice', label: 'Dice', icon: Dices, path: '/' },
   { id: 'quiz', label: 'Quiz', icon: Target, path: '/quiz/setup' },
-  { id: 'settings', label: 'Einstellungen', icon: SettingsIcon, path: '/settings' },
 ];
 
 // Settings sub-sections — driven from the top nav (Settings.jsx no longer renders its own row).
@@ -36,25 +35,18 @@ function activeTab(pathname) {
 }
 
 function NavItem({ active, onClick, icon: Icon, label, vertical }) {
-  // Mobile tab: icon over label, vertically CENTERED across the FULL bar. The safe-area space lives
-  // in the button's min-height (calc below) — not the nav's padding — so justify-center centres the
-  // icon+label in the whole bar instead of leaving them at the top with empty space toward the home
-  // indicator. min-height also keeps the touch target well above the 44px floor.
   const base = vertical
-    ? 'flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-[11px]'
+    ? 'flex-1 min-h-[56px] flex flex-col items-center justify-center gap-0.5 rounded-full text-xs font-semibold'
     : 'flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium';
-  const tone = active
-    ? vertical
-      ? 'text-[#f5a623]' // PlexDice accent on the active mobile tab
-      : 'bg-amber-400 text-zinc-950'
-    : 'text-zinc-400 active:text-zinc-200';
+  const activeTone = vertical ? 'bg-white/15 text-[#f5a623]' : 'bg-amber-400 text-zinc-950';
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`${base} ${tone} transition-colors`}
-      style={vertical ? { minHeight: 'calc(54px + env(safe-area-inset-bottom))' } : undefined}
+      aria-current={active ? 'page' : undefined}
+      className={`${base} ${active ? activeTone : `${vertical ? 'text-zinc-100' : 'text-zinc-400'} active:text-zinc-200`} transition-colors`}
     >
-      <Icon className={vertical ? 'w-7 h-7' : 'w-4 h-4'} strokeWidth={2} />
+      <Icon className={vertical ? 'w-6 h-6' : 'w-4 h-4'} strokeWidth={2} />
       <span>{label}</span>
     </button>
   );
@@ -114,9 +106,6 @@ export default function App() {
     navigate('/settings');
   }, []);
 
-  // Signed in without admin rights: settings hold nothing for this person.
-  const mainTabs = user && !canManage ? TABS.filter((t) => t.id !== 'settings') : TABS;
-
   let page;
   if (tab === 'settings' && !canManage) {
     page = authLoading ? null : (
@@ -137,12 +126,10 @@ export default function App() {
   const showBanner = needSettings && tab === 'settings';
 
   return (
-    // Children mount DIRECTLY into #root (index.css: display:flex; flex-direction:column;
-    // height: var(--app-height) = the full screen) — no wrapper div. A redundant intermediate
-    // flex column can fail to fill #root on iOS, leaving empty #root space (a black strip) below
-    // the nav. <main> (flex-1) is the only scroll area; it grows and pushes the mobile bottom nav
-    // — the LAST flex child (flex-none) — flush to the true screen bottom, where the nav's own
-    // zinc-900 background + padding-bottom env(safe-area-inset-bottom) fill to the physical edge.
+    // Children mount DIRECTLY into #root (index.css: a flex column with the height of the full
+    // screen) — no wrapper div, which can fail to fill #root on iOS. <main> is the only scroll area
+    // and fills the screen; the mobile bar floats above it, and .nav-space keeps the last content
+    // reachable.
     <>
       {/* Status-bar scrim — the STRONG top dark gradient: fully opaque black at the very top
           edge (0%) → an even linear fade to fully transparent exactly at the blue mark, the
@@ -170,7 +157,7 @@ export default function App() {
 
       {/* Immersive quiz play locks itself to one 100dvh viewport, so main must NOT scroll there
           (otherwise the app-height overshoot below the dvh cap would add a scrollable strip). */}
-      <main className={`flex-1 min-h-0 ${immersive ? 'overflow-hidden' : 'overflow-y-auto'} ${immersive || showBanner ? '' : 'safe-top'}`}>
+      <main className={`flex-1 min-h-0 ${immersive ? 'overflow-hidden' : 'overflow-y-auto nav-space'} ${immersive || showBanner ? '' : 'safe-top'}`}>
         {/* Mobile: the settings sub-sections live in a top bar (the bottom bar keeps the main items).
             Desktop shows them in the morphed top-right nav instead (lg:hidden here). */}
         {inSettings && (
@@ -232,24 +219,18 @@ export default function App() {
                 ))}
               </>
             ) : (
-              mainTabs.map((t) => (
+              TABS.map((t) => (
                 <NavItem key={t.id} active={tab === t.id} onClick={() => navigate(t.path)} icon={t.icon} label={t.label} />
               ))
             )}
           </nav>
 
-          {/* Mobile: bottom tab bar — the LAST flex child of #root (flex:0 0 auto via shrink-0;
-              NORMAL flow, NOT fixed), reaching the physical screen bottom. The zinc-900 background
-              sits on the nav; each tab's min-height includes env(safe-area-inset-bottom) so the
-              icon+label pair centres across the FULL bar (not the top edge) while the bg still
-              fills to the home-indicator edge. FLAT: separation is the zinc-900↔zinc-950 colour
-              step alone — no drop-shadow scrim above the bar. */}
-          <nav className="lg:hidden shrink-0 z-40 bg-zinc-900 flex">
-            <div className="flex flex-1">
-              {mainTabs.map((t) => (
-                <NavItem key={t.id} vertical active={tab === t.id} onClick={() => navigate(t.path)} icon={t.icon} label={t.label} />
-              ))}
-            </div>
+          {/* Mobile: a floating glass bar like the Plex app's. ABSOLUTE inside #root, not fixed: in an
+              installed iOS app "fixed" follows the shorter layout viewport and would float too high. */}
+          <nav className="floating-nav lg:hidden absolute inset-x-5 z-40 max-w-md mx-auto p-1 rounded-full flex">
+            {TABS.map((t) => (
+              <NavItem key={t.id} vertical active={tab === t.id} onClick={() => navigate(t.path)} icon={t.icon} label={t.label} />
+            ))}
           </nav>
         </>
       )}

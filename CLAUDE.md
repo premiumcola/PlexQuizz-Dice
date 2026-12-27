@@ -121,7 +121,9 @@ Heuristik triggert. Im Zweifel: zwei Tool-Calls.
 - Info inline with element — no separate info pane next to it
 - Mobile-first: must look good on iPhone (393px viewport)
 - Accent color: `#f5a623` (PlexDice orange)
-- Background: `zinc-950` (#09090b), surfaces `zinc-900` (#18181b)
+- Background: grey-to-`zinc-950` gradient on `#root` (index.css), surfaces `zinc-900` (#18181b)
+- Shell follows the Plex app: floating glass bar (Stats, Dice, Quiz) on phones, profile
+  picture top right (`UserMenu.jsx`) with settings and sign-out, bold Inter headings
 
 ## Docker / Deploy
 
