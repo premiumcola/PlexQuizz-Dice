@@ -30,7 +30,7 @@ _ADMIN_ONLY = {
     ("POST", "/api/library/refresh"),
     ("POST", "/api/quiz/config"),
 }
-_ADMIN_PREFIXES = ("/api/plex/auth/", "/api/stats/test/")
+_ADMIN_PREFIXES = ("/api/plex/auth/", "/api/stats/test/", "/api/stats/detect")
 
 
 def _secret_key() -> str:

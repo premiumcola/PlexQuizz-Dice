@@ -259,6 +259,9 @@ export function getWishes(user) {
 export function getViewing(user, days) {
   return fetch(`/api/stats/viewing?user=${encodeURIComponent(user)}&days=${days}`).then(unwrap);
 }
+export function detectServices() {
+  return fetch('/api/stats/detect').then(unwrap);
+}
 export function testService(name, { url, api_key: apiKey }) {
   return postJson(`/api/stats/test/${name}`, { url, api_key: apiKey });
 }

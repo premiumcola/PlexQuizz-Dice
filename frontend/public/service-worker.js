@@ -1,6 +1,6 @@
 // Minimal PWA service worker: precache the app shell, network-first for navigations,
 // cache-first for static assets. The API and foreign media are never touched.
-const CACHE = 'plexdice-v99';
+const CACHE = 'plexdice-v100';
 // The only foreign hosts worth keeping offline. Everything else cross-origin (the iTunes
 // previews above all) bypasses the worker: a cached full response can't answer the Range
 // requests iOS needs to play audio.

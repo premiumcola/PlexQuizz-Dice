@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Optional
+from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 
@@ -18,7 +19,7 @@ _DAYS = (7, 30, 365)
 
 @bp.before_request
 def _require_login():
-    if request.endpoint != "stats.test_service" and not current_user():
+    if request.endpoint not in ("stats.test_service", "stats.detect") and not current_user():
         return jsonify({"error": "Bitte anmelden"}), 401
     return None
 
@@ -66,6 +67,12 @@ def thumb(rating_key: int):
     """Small Plex poster by rating key; also covers series, which the library cache lacks."""
     return proxy_plex_image(
         f"/photo/:/transcode?width=300&height=450&minSize=1&url=/library/metadata/{rating_key}/thumb")
+
+
+@bp.get("/detect")
+def detect():
+    """Where Tautulli and Seerr answer on the server (admin only, see access.py)."""
+    return jsonify(service.detect(urlsplit(request.host_url).hostname or ""))
 
 
 @bp.post("/test/<name>")

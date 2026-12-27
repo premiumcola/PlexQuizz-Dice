@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, Check, Heart, Loader2, Unplug } from 'lucide-react';
-import { getSettings, saveSettings, testService } from '../api';
+import { detectServices, getSettings, saveSettings, testService } from '../api';
 
 const SERVICES = [
-  { id: 'tautulli', name: 'Tautulli', icon: BarChart3, placeholder: 'http://192.168.178.10:8181', hint: 'Einstellungen › Web Interface › API Key' },
-  { id: 'seerr', name: 'Seerr', icon: Heart, placeholder: 'http://192.168.178.10:5055', hint: 'Einstellungen › Allgemein › API-Schlüssel' },
+  { id: 'tautulli', name: 'Tautulli', icon: BarChart3, hint: 'Einstellungen › Web Interface › API Key' },
+  { id: 'seerr', name: 'Seerr', icon: Heart, hint: 'Einstellungen › Allgemein › API-Schlüssel' },
 ];
 const FIELD = 'w-full min-h-[44px] px-3 rounded-xl bg-zinc-950 text-base text-zinc-100 placeholder-zinc-500 outline-none focus:ring-2 focus:ring-amber-400/60';
 
-function ServiceCard({ service, stored }) {
-  const [url, setUrl] = useState(stored.url || '');
+function ServiceCard({ service, stored, detected }) {
+  const [url, setUrl] = useState(stored.url || detected || '');
   const [key, setKey] = useState('');
   const [connected, setConnected] = useState(Boolean(stored.url && stored.keySet));
   const [version, setVersion] = useState('');
@@ -41,7 +41,7 @@ function ServiceCard({ service, stored }) {
 
   const disconnect = () => run(async () => {
     await saveSettings({ [service.id]: { url: '' } });
-    setUrl('');
+    setUrl(detected || '');
     setKey('');
     setVersion('');
     setConnected(false);
@@ -61,7 +61,7 @@ function ServiceCard({ service, stored }) {
           </button>
         )}
       </div>
-      <input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" aria-label={`${service.name} Adresse`} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={service.placeholder} className={FIELD} />
+      <input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" aria-label={`${service.name} Adresse`} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Adresse eingeben" className={FIELD} />
       <input type="password" autoComplete="off" aria-label={`${service.name} API-Schlüssel`} value={key} onChange={(e) => setKey(e.target.value)} placeholder={connected ? '•••••••• gespeichert' : 'API-Schlüssel'} className={FIELD} />
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs text-zinc-500">{service.hint}</span>
@@ -80,13 +80,16 @@ export default function ServicesPanel() {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    getSettings().then(setSettings).catch((e) => setError(e.message || 'Laden fehlgeschlagen'));
+    // Found addresses only prefill the form, so a failed search is no error.
+    Promise.all([getSettings(), detectServices().catch(() => ({}))])
+      .then(([s, found]) => setSettings({ ...s, found }))
+      .catch((e) => setError(e.message || 'Laden fehlgeschlagen'));
   }, []);
   if (error) return <p role="alert" className="text-sm text-rose-300">{error}</p>;
   if (!settings) return <Loader2 className="w-8 h-8 mx-auto my-16 text-amber-400 animate-spin" />;
   return (
     <div className="grid md:grid-cols-2 gap-4">
-      {SERVICES.map((s) => <ServiceCard key={s.id} service={s} stored={settings[s.id] || {}} />)}
+      {SERVICES.map((s) => <ServiceCard key={s.id} service={s} stored={settings[s.id] || {}} detected={settings.found[s.id]} />)}
     </div>
   );
 }

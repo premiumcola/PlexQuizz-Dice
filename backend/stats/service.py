@@ -5,11 +5,14 @@ import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 from access import machine_id
 from services import DATA_DIR, settings_store
-from stats.clients import Seerr, ServiceError, Tautulli
+from plex_client import _lan_link_base
+from stats.clients import Seerr, ServiceError, Tautulli, find
 from stats.history import History
 from stats.viewing import compare, summarize
 from stats.wishes import Wishes
@@ -31,6 +34,16 @@ def _config(name: str) -> Dict[str, Any]:
 def test(name: str, config: Dict[str, Any]) -> str:
     """Version of the service when address and key are right, else ServiceError."""
     return {"tautulli": Tautulli, "seerr": Seerr}[name](config).test()
+
+
+def detect(app_host: str) -> Dict[str, str]:
+    """Addresses of Tautulli and Seerr, looked for next to Plex and next to this app."""
+    plex = settings_store.get("plex")
+    plex_host = urlsplit(_lan_link_base(plex.get("url") or "", plex.get("plex_server_url") or None)).hostname
+    hosts = list(dict.fromkeys(h for h in (plex_host, app_host) if h))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tautulli, seerr = pool.map(lambda client: find(client, hosts), (Tautulli, Seerr))
+    return {"tautulli": tautulli, "seerr": seerr}
 
 
 def users() -> List[Dict[str, Any]]:

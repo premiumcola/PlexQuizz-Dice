@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Type
 
 import requests
 
@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 _TIMEOUT = 30
 _PAGE = 500
+_PROBE_TIMEOUT = 3
 
 
 class ServiceError(Exception):
@@ -18,6 +19,8 @@ class ServiceError(Exception):
 
 class _Client:
     name = ""
+    port = 0
+    probe = ""  # path that answers without a key
 
     def __init__(self, config: Dict[str, Any]) -> None:
         self._url = (config.get("url") or "").strip().rstrip("/")
@@ -47,8 +50,24 @@ class _Client:
         return data
 
 
+def find(client: Type[_Client], hosts: List[str]) -> str:
+    """Address of the service when it runs on its usual port on one of ``hosts``, else empty."""
+    for host in hosts:
+        url = f"http://{host}:{client.port}"
+        try:
+            data = requests.get(f"{url}{client.probe}", timeout=_PROBE_TIMEOUT).json()
+        except (requests.RequestException, ValueError):
+            continue
+        # Each status answer has one field the other service lacks.
+        if isinstance(data, dict) and {"Tautulli": "result", "Seerr": "commitTag"}[client.name] in data:
+            return url
+    return ""
+
+
 class Tautulli(_Client):
     name = "Tautulli"
+    port = 8181
+    probe = "/status"
 
     def _cmd(self, cmd: str, **params: Any) -> Any:
         data = self._get("/api/v2", params={"apikey": self._key, "cmd": cmd, **params})
@@ -77,6 +96,8 @@ class Tautulli(_Client):
 
 class Seerr(_Client):
     name = "Seerr"
+    port = 5055
+    probe = "/api/v1/status"
 
     def _api(self, path: str, **params: Any) -> Any:
         return self._get(f"/api/v1{path}", params=params, headers={"X-Api-Key": self._key})
