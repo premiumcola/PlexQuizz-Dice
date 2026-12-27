@@ -1,6 +1,6 @@
 # PlexDice
 
-Display name **Plex Quiz & Dice** — two modes on top of a Plex library:
+Display name **Plex Stats, Dice & Quiz** — three modes on top of a Plex library:
 
 - **Würfeln (Dice)** — picks a random movie from configurable filters
   (genre, year, runtime, FSK, rating), with a slot-machine roll and
@@ -10,6 +10,17 @@ Display name **Plex Quiz & Dice** — two modes on top of a Plex library:
 - **Quiz** — group game with rounds, scoreboard and group photos.
   Question modes include cover→title, actor→movie, movie→actor,
   plot→movie, plus series questions and audio "Hörprobe" theme samples.
+
+- **Stats** — personal page behind a Plex login: Seerr wishes (ready, started,
+  watched, waiting, removed) with links into Plex, and Tautulli viewing habits.
+  The admin can look at every user.
+
+**Roles** (`backend/access.py`): dice and quiz are open; stats need a Plex
+account with access to the server; settings need the server owner. New
+endpoints that change configuration belong in `_ADMIN_ONLY` there.
+**Deleted wishes:** Seerr forgets them, so `stats/wishes.py` keeps every
+request it has seen in `/data/wishes.json`; an in-process thread syncs every
+30 minutes. API keys must never reach logs, errors or `/api/settings`.
 
 PWA-installable on iOS/Android home screen. Talks to Plex live via API.
 The repo, Docker container and `/data` layout keep the original
@@ -148,13 +159,15 @@ plexdice/
 │   ├── server.py                 # Flask app: blueprints + SPA hosting
 │   ├── services.py               # singletons wired into routes
 │   ├── settings.py
+│   ├── access.py / plex_tv.py    # sessions + admin guard / plex.tv API
+│   ├── stats/                    # Tautulli + Seerr clients, viewing, wishes
 │   ├── plex_client.py
 │   ├── library_cache.py          # movie library cache
 │   ├── series_cache.py / series_scan.py / series_quiz.py
 │   ├── movie_info.py             # keyless facts + Wikipedia synopsis
 │   ├── theme_*.py                # quiz theme-song enrichment/seed/quiz
 │   ├── quiz_hints.py / fuzzy_match.py / atomic_io.py / net_setup.py
-│   ├── routes/                   # library, settings, plex, plex_auth,
+│   ├── routes/                   # library, settings, plex, plex_auth, auth, stats,
 │   │                             #   movie_info, themes, series,
 │   │                             #   quiz_solutions, cache, health
 │   └── quiz/                     # quiz blueprint + game logic
@@ -163,6 +176,7 @@ plexdice/
     ├── src/
     │   ├── pages/Dice.jsx        # ported from reference/filmwuerfel-original.jsx
     │   ├── pages/Settings.jsx    # Seerr-style, see reference/seerr-settings.png
+    │   ├── pages/Stats/          # wishes + viewing statistics
     │   ├── pages/Quiz/           # quiz flow (setup → play → result → review)
     │   └── components/           # AppHeader, filter panels, icons, …
     └── public/                   # manifest.json, service-worker.js, icons/, sounds/

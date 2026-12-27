@@ -1,0 +1,103 @@
+"""Wires Tautulli and Seerr to the stats routes and keeps the wish list current."""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from typing import Any, Dict, List, Optional
+
+from access import machine_id
+from services import DATA_DIR, settings_store
+from stats.clients import Seerr, ServiceError, Tautulli
+from stats.history import History
+from stats.viewing import summarize
+from stats.wishes import Wishes
+
+logger = logging.getLogger(__name__)
+
+_SYNC_INTERVAL = 30 * 60
+_USERS_TTL = 600
+
+_history = History()
+_wishes = Wishes(os.path.join(DATA_DIR, "wishes.json"))
+_users_cache: Dict[str, Any] = {"at": 0.0, "source": None, "users": []}
+
+
+def _config(name: str) -> Dict[str, Any]:
+    return settings_store.get(name)
+
+
+def test(name: str, config: Dict[str, Any]) -> str:
+    """Version of the service when address and key are right, else ServiceError."""
+    return {"tautulli": Tautulli, "seerr": Seerr}[name](config).test()
+
+
+def users() -> List[Dict[str, Any]]:
+    """Everyone known to Tautulli or Seerr, keyed by Plex account id."""
+    source = (_config("tautulli"), _config("seerr"))
+    if _users_cache["source"] == source and time.monotonic() - _users_cache["at"] < _USERS_TTL:
+        return _users_cache["users"]
+    found: Dict[str, Dict[str, Any]] = {}
+    errors = []
+    try:
+        for user in Tautulli(source[0]).users():
+            ident = str(user.get("user_id") or 0)
+            if ident != "0":  # 0 is Tautulli's "Local" placeholder
+                found[ident] = {"id": ident, "name": user.get("friendly_name") or user.get("username") or "?",
+                                "thumb": _web_url(user.get("thumb"))}
+    except ServiceError as exc:
+        errors.append(exc)
+    try:
+        for user in Seerr(source[1]).users():
+            if user.get("plexId"):
+                ident = str(user["plexId"])
+                entry = found.setdefault(ident, {"id": ident, "name": user.get("displayName") or "?", "thumb": ""})
+                entry["thumb"] = entry["thumb"] or _web_url(user.get("avatar"))
+    except ServiceError as exc:
+        errors.append(exc)
+    if len(errors) == 2:
+        raise errors[0]
+    result = sorted(found.values(), key=lambda u: u["name"].casefold())
+    if not errors:
+        _users_cache.update(at=time.monotonic(), source=source, users=result)
+    return result
+
+
+def _web_url(value: Optional[str]) -> str:
+    return value if value and value.startswith("https://") else ""
+
+
+def viewing(user: Optional[str], days: int) -> Dict[str, Any]:
+    plays = _history.rows(_config("tautulli"))
+    if user is None:
+        return summarize(plays, days, machine_id(), users())
+    return summarize([p for p in plays if p["user"] == user], days, machine_id())
+
+
+def wishes(user: Optional[str]) -> Dict[str, Any]:
+    _wishes.sync(_config("seerr"))
+    items = _wishes.items(_history.rows(_config("tautulli")), user, machine_id())
+    if user is None:
+        people = {u["id"]: u for u in users()}
+        for item in items:
+            item["user"] = people.get(item["user_id"])
+    return {"items": items}
+
+
+def _sync_loop() -> None:
+    """Notice deleted wishes even when nobody opens the page. Runs inside the app process."""
+    while True:
+        time.sleep(_SYNC_INTERVAL)
+        if not _config("seerr").get("api_key"):
+            continue
+        try:
+            _wishes.sync(_config("seerr"), force=True)
+        except ServiceError as exc:
+            logger.warning("Wish sync skipped: %s", exc)
+        except Exception:  # noqa: BLE001 — the loop must outlive one bad answer
+            logger.exception("Wish sync failed")
+
+
+def start() -> None:
+    threading.Thread(target=_sync_loop, name="wish-sync", daemon=True).start()

@@ -6,10 +6,12 @@ export function homePath() {
   let startTab = 'last';
   try { startTab = localStorage.getItem('plexdice:startTab') || 'last'; } catch { /* storage off */ }
   if (startTab === 'quiz') return '/quiz';
+  if (startTab === 'stats') return '/stats';
   if (startTab === 'last') {
     let last = null;
     try { last = localStorage.getItem('plexdice:lastTab'); } catch { /* storage off */ }
     if (last === 'quiz') return '/quiz';
+    if (last === 'stats') return '/stats';
   }
   return '/';
 }

@@ -5,6 +5,7 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
+from access import can_manage
 from services import plex_client, settings_store
 
 logger = logging.getLogger(__name__)
@@ -13,12 +14,22 @@ bp = Blueprint("settings", __name__, url_prefix="/api")
 
 @bp.get("/settings")
 def get_settings():
-    return jsonify(settings_store.redacted())
+    return jsonify(settings_store.redacted() if can_manage() else settings_store.public())
 
 
 @bp.post("/settings")
 def post_settings():
-    patch = request.get_json(silent=True) or {}
+    patch = request.get_json(silent=True)
+    if not isinstance(patch, dict):
+        return jsonify({"error": "JSON object expected"}), 400
+    if not can_manage():
+        # The dice page remembers its last filters for everyone; the rest belongs to the admin.
+        ui = patch.get("ui")
+        if set(patch) != {"ui"} or not isinstance(ui, dict) or set(ui) != {"last_filters"}:
+            return jsonify({"error": "Nur für den Admin"}), 403
+        settings_store.update(patch)
+        return jsonify(settings_store.public())
+    patch.pop("auth", None)
     settings_store.update(patch)
     return jsonify(settings_store.redacted())
 

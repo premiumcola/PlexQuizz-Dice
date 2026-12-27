@@ -15,6 +15,9 @@ from atomic_io import atomic_write_json
 logger = logging.getLogger(__name__)
 
 
+SERVICES = ("tautulli", "seerr")
+
+
 def _default_settings() -> Dict[str, Any]:
     return {
         "plex": {
@@ -25,7 +28,11 @@ def _default_settings() -> Dict[str, Any]:
             "libraries": [],
             "client_id": "",
             "user": None,
+            "machine_id": "",
         },
+        "auth": {"admin_id": ""},
+        "tautulli": {"url": "", "api_key": ""},
+        "seerr": {"url": "", "api_key": ""},
         "ai": {"enabled": True},
         "ui": {"last_filters": {}, "start_tab": "last", "reduce_motion": False},
         "quiz": {
@@ -111,6 +118,19 @@ class SettingsStore:
                 # An empty/absent token never overwrites the stored one
                 if not plex_patch.get("token"):
                     plex_patch.pop("token", None)
+                if any(k in plex_patch and plex_patch[k] != self._data["plex"].get(k)
+                       for k in ("url", "plex_server_url")):
+                    plex_patch["machine_id"] = ""  # may be another server now
+            for name in SERVICES:
+                service = patch.get(name)
+                if isinstance(service, dict):
+                    service.pop("keySet", None)
+                    # Without an address the service is disconnected; otherwise an empty key
+                    # means "keep the stored one", like the Plex token above.
+                    if service.get("url") == "":
+                        service["api_key"] = ""
+                    elif not service.get("api_key"):
+                        service.pop("api_key", None)
             _deep_merge(self._data, patch)
             self.save()
             return copy.deepcopy(self._data)
@@ -138,7 +158,23 @@ class SettingsStore:
         plex = data.setdefault("plex", {})
         plex["tokenSet"] = bool(plex.get("token"))
         plex["token"] = ""
+        for name in SERVICES:
+            data[name]["keySet"] = bool(data[name].get("api_key"))
+            data[name]["api_key"] = ""
         return data
+
+    def public(self) -> Dict[str, Any]:
+        """What everybody may read: enough to start the app, nothing about the server."""
+        data = self.all()
+        plex = data["plex"]
+        return {
+            "plex": {
+                "tokenSet": bool(plex.get("token")),
+                "url": "configured" if plex.get("url") else "",
+            },
+            "ui": data["ui"],
+            "quiz": data["quiz"],
+        }
 
     def last_write_utc(self) -> Optional[str]:
         """UTC ISO timestamp of the last successful settings write this process made."""

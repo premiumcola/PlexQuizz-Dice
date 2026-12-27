@@ -1,15 +1,20 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Dices, Target, Settings as SettingsIcon, AlertCircle, ArrowLeft } from 'lucide-react';
+import { BarChart3, Dices, Target, Settings as SettingsIcon, AlertCircle, ArrowLeft, Lock } from 'lucide-react';
 import Dice from './pages/Dice';
 import Settings from './pages/Settings';
+import Stats from './pages/Stats';
 import QuizRouter from './pages/Quiz';
 import { getSettings } from './api';
 import { usePathname, navigate } from './router';
 import { homePath } from './home';
+import { useAuth } from './auth';
+import { Card } from './pages/Stats/parts';
+import PlexLoginButton from './components/PlexLoginButton';
 
 const TABS = [
-  { id: 'dice', label: 'PlexDice', icon: Dices, path: '/' },
-  { id: 'quiz', label: 'PlexQuiz', icon: Target, path: '/quiz/setup' },
+  { id: 'stats', label: 'Stats', icon: BarChart3, path: '/stats' },
+  { id: 'dice', label: 'Dice', icon: Dices, path: '/' },
+  { id: 'quiz', label: 'Quiz', icon: Target, path: '/quiz/setup' },
   { id: 'settings', label: 'Einstellungen', icon: SettingsIcon, path: '/settings' },
 ];
 
@@ -17,12 +22,14 @@ const TABS = [
 const SETTINGS_TABS = [
   { id: 'allgemein', label: 'Allgemein' },
   { id: 'plex', label: 'Plex' },
+  { id: 'dienste', label: 'Dienste' },
   { id: 'bibliotheken', label: 'Bibliotheken' },
   { id: 'quiz', label: 'Quiz' },
   { id: 'ueber', label: 'Über' },
 ];
 
 function activeTab(pathname) {
+  if (pathname.startsWith('/stats')) return 'stats';
   if (pathname.startsWith('/quiz')) return 'quiz';
   if (pathname.startsWith('/settings')) return 'settings';
   return 'dice';
@@ -55,6 +62,7 @@ function NavItem({ active, onClick, icon: Icon, label, vertical }) {
 
 export default function App() {
   const pathname = usePathname();
+  const { user, loading: authLoading, canManage, setUser, refresh: refreshAuth } = useAuth();
   const [needSettings, setNeedSettings] = useState(false);
   // Which settings sub-section is shown — lifted out of Settings.jsx so the top nav drives it.
   const [settingsSection, setSettingsSection] = useState('plex');
@@ -92,7 +100,7 @@ export default function App() {
 
   // Remember the last content tab so "Zuletzt genutzt" can restore it next launch.
   useEffect(() => {
-    if (tab === 'dice' || tab === 'quiz') {
+    if (tab !== 'settings') {
       try { localStorage.setItem('plexdice:lastTab', tab); } catch { /* storage unavailable */ }
     }
   }, [tab]);
@@ -102,8 +110,23 @@ export default function App() {
     navigate('/settings');
   }, []);
 
+  // Signed in without admin rights: settings hold nothing for this person.
+  const mainTabs = user && !canManage ? TABS.filter((t) => t.id !== 'settings') : TABS;
+
   let page;
-  if (tab === 'settings') page = <Settings onConnected={() => setNeedSettings(false)} section={settingsSection} setSection={setSettingsSection} />;
+  if (tab === 'settings' && !canManage) {
+    page = authLoading ? null : (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4">
+        <Card className="py-12 text-center">
+          <Lock className="w-10 h-10 mx-auto mb-5 text-zinc-500" />
+          {user
+            ? <p className="text-zinc-300">Nur für den Besitzer des Plex-Servers</p>
+            : <PlexLoginButton onLogin={setUser} />}
+        </Card>
+      </div>
+    );
+  } else if (tab === 'stats') page = <Stats />;
+  else if (tab === 'settings') page = <Settings onConnected={() => { setNeedSettings(false); refreshAuth(); }} section={settingsSection} setSection={setSettingsSection} />;
   else if (tab === 'quiz') page = <QuizRouter pathname={pathname} />;
   else page = <Dice onNeedSettings={handleNeedSettings} />;
 
@@ -157,7 +180,7 @@ export default function App() {
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-              {SETTINGS_TABS.map((t) => (
+              {(canManage ? SETTINGS_TABS : []).map((t) => (
                 <button
                   key={t.id}
                   type="button"
@@ -193,7 +216,7 @@ export default function App() {
                 >
                   <ArrowLeft className="w-4 h-4" /> Zurück
                 </button>
-                {SETTINGS_TABS.map((t) => (
+                {(canManage ? SETTINGS_TABS : []).map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -205,7 +228,7 @@ export default function App() {
                 ))}
               </>
             ) : (
-              TABS.map((t) => (
+              mainTabs.map((t) => (
                 <NavItem key={t.id} active={tab === t.id} onClick={() => navigate(t.path)} icon={t.icon} label={t.label} />
               ))
             )}
@@ -219,7 +242,7 @@ export default function App() {
               step alone — no drop-shadow scrim above the bar. */}
           <nav className="lg:hidden shrink-0 z-40 bg-zinc-900 flex">
             <div className="flex flex-1">
-              {TABS.map((t) => (
+              {mainTabs.map((t) => (
                 <NavItem key={t.id} vertical active={tab === t.id} onClick={() => navigate(t.path)} icon={t.icon} label={t.label} />
               ))}
             </div>

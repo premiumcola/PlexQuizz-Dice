@@ -1,6 +1,6 @@
 {
-  "name": "Plex Quiz & Dice",
-  "short_name": "Plex Quiz",
+  "name": "Plex Stats, Dice & Quiz",
+  "short_name": "Plex Stats",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#09090b",

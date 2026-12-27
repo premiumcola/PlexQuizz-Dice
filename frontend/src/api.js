@@ -248,3 +248,29 @@ export function seriesHint(ratingKey, level) {
 export function getSeriesSample() {
   return fetch('/api/series/sample').then(unwrap);
 }
+
+// ---- Sign-in (per person) + stats ----
+export function authMe() {
+  return fetch('/api/auth/me').then(unwrap);
+}
+export function authCreatePin() {
+  return postJson('/api/auth/pin', {});
+}
+export function authCheckPin(id) {
+  return fetch(`/api/auth/pin/${id}`).then(unwrap);
+}
+export function authLogout() {
+  return postJson('/api/auth/logout', {});
+}
+export function getStatsUsers() {
+  return fetch('/api/stats/users').then(unwrap);
+}
+export function getWishes(user) {
+  return fetch(`/api/stats/wishes?user=${encodeURIComponent(user)}`).then(unwrap);
+}
+export function getViewing(user, days) {
+  return fetch(`/api/stats/viewing?user=${encodeURIComponent(user)}&days=${days}`).then(unwrap);
+}
+export function testService(name, { url, api_key: apiKey }) {
+  return postJson(`/api/stats/test/${name}`, { url, api_key: apiKey });
+}

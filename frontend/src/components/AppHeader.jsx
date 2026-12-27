@@ -3,6 +3,12 @@ import { handleLogoTap } from '../debug';
 import { navigate } from '../router';
 import { homePath } from '../home';
 
+const NAMES = {
+  stats: ['Plex Stats', 'Dice & Quiz'],
+  dice: ['Plex Dice', 'Stats & Quiz'],
+  quiz: ['Plex Quiz', 'Stats & Dice'],
+};
+
 // Shared product header: the PlexDice die + a sans-serif wordmark. Fully TRANSPARENT — it
 // inherits the page background (no fill, no rounded surface, no border) and is NOT sticky,
 // so it sits flush at the top of <main>'s content (already inset below the notch via main's
@@ -10,9 +16,7 @@ import { homePath } from '../home';
 // has no scroll-margin/offset hacks, the top spacing is identical in the idle and post-roll
 // states — no dead space appears after a roll. `rightSlot` injects a control beside it.
 export default function AppHeader({ product, rightSlot = null }) {
-  const dice = product === 'dice';
-  const primary = dice ? 'Plex Dice' : 'Plex Quiz';
-  const secondary = dice ? '& Quiz' : '& Dice';
+  const [primary, secondary] = NAMES[product];
 
   // Tap the logo/wordmark → app start page (home.js). The 5-tap eruda toggle (debug.js) rides on
   // the same handler — both run on every tap, and navigating home repeatedly is harmless.

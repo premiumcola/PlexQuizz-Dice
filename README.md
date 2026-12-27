@@ -1,10 +1,11 @@
-# Plex Quiz & Dice 🎲🎯
+# Plex Stats, Dice & Quiz 📊🎲🎯
 
-Plex Quiz & Dice has two modes built on your Plex library: a **Würfeln** dice
+Plex Stats, Dice & Quiz has three modes built on your Plex library: a **Würfeln** dice
 roller that picks a random movie from filters you control — genre, year,
 runtime, FSK and rating — with a slot-machine roll and one-tap deep links to
-play it in Plex; and a **Quiz** game mode (cover→title, actor→movie,
-movie→actor, plot→movie) with rounds, scoreboard and group photos. It's a PWA,
+play it in Plex; a **Quiz** game mode (cover→title, actor→movie,
+movie→actor, plot→movie) with rounds, scoreboard and group photos; and personal **Stats** (your Seerr
+wishes and your viewing habits from Tautulli). It's a PWA,
 so you can install it on your iPhone or Android home screen. The catalog is
 fetched live from your Plex server via API.
 
@@ -29,6 +30,14 @@ Then open <http://localhost:8090> and go to **Einstellungen → Plex**:
 
 You can also pre-seed the connection by filling `PLEX_URL` and `PLEX_TOKEN`
 in `.env` before the first start — the settings page works either way.
+
+### Stats (Tautulli + Seerr)
+
+Sign in with the Plex account that owns the server, open **Einstellungen →
+Dienste** and enter address and API key of Tautulli and Seerr once. Everyone
+else with access to the server just signs in with Plex and sees their own data;
+the owner can look at every user. Wishes deleted in Seerr are remembered from
+the moment Seerr is connected. Times use `TZ` (default `Europe/Berlin`).
 
 ### Movie info (keyless)
 

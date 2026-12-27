@@ -1,0 +1,244 @@
+"""Seerr requests joined with what their requester watched.
+
+Seerr forgets a deleted request completely, so every request ever seen is kept in
+/data/wishes.json. One that is missing from a later complete list was deleted, which here means
+the title could not be found.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from atomic_io import atomic_write_json, read_json
+from stats.clients import Seerr, ServiceError
+
+logger = logging.getLogger(__name__)
+
+_TTL = 120
+_DAY = 86400
+_DETAILS_MAX_AGE = 7 * _DAY  # running series gain episodes
+_POSTER = "https://image.tmdb.org/t/p/w342"
+_DECLINED, _COMPLETED = 3, 5  # Seerr MediaRequestStatus
+_PARTIAL, _AVAILABLE, _DELETED = 4, 5, 7  # Seerr MediaStatus
+
+
+def _epoch(text: Optional[str]) -> Optional[float]:
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _available_at(request: Dict[str, Any], media: Dict[str, Any]) -> Optional[float]:
+    """When the wish arrived. ``mediaAddedAt`` defaults to the creation time in Seerr, and it is
+    older than the wish for further seasons; then the completion of the request counts."""
+    created, added = _epoch(request.get("createdAt")), _epoch(media.get("mediaAddedAt"))
+    if created and added and added > created + 60:
+        return added
+    return _epoch(request.get("updatedAt")) if request.get("status") == _COMPLETED else None
+
+
+def _record(request: Dict[str, Any], plex_ids: Dict[int, str]) -> Optional[Dict[str, Any]]:
+    media = request.get("media") or {}
+    requester = (request.get("requestedBy") or {}).get("id")
+    if not media.get("tmdbId") or requester not in plex_ids:
+        return None
+    suffix = "4k" if request.get("is4k") else ""
+    keys = [media.get(f"ratingKey{suffix}"), media.get("ratingKey"), *(media.get("plexRatingKeys") or [])]
+    status = media.get(f"status{suffix}")
+    arrived = status in (_PARTIAL, _AVAILABLE)
+    return {
+        "user": plex_ids[requester],
+        "type": "show" if request.get("type") == "tv" else "movie",
+        "tmdb": media["tmdbId"],
+        "created": _epoch(request.get("createdAt")) or time.time(),
+        "available": arrived,
+        "available_at": _available_at(request, media) if arrived else None,
+        "gone": status == _DELETED or request.get("status") == _DECLINED,
+        "keys": list(dict.fromkeys(str(k) for k in keys if k)),
+        "seasons": sorted(s["seasonNumber"] for s in request.get("seasons") or [] if s.get("seasonNumber") is not None),
+    }
+
+
+def _details(data: Dict[str, Any]) -> Dict[str, Any]:
+    last = data.get("lastEpisodeToAir") or {}
+    seasons = {}
+    for season in data.get("seasons") or []:
+        number, count = season.get("seasonNumber"), season.get("episodeCount") or 0
+        # Episodes that have not aired yet cannot be watched.
+        if last.get("seasonNumber") is not None and number:
+            if number > last["seasonNumber"]:
+                count = 0
+            elif number == last["seasonNumber"]:
+                count = min(count, last.get("episodeNumber") or count)
+        seasons[str(number)] = count
+    released = data.get("releaseDate") or data.get("firstAirDate") or ""
+    return {
+        "title": data.get("title") or data.get("name") or "",
+        "original": data.get("originalTitle") or data.get("originalName") or "",
+        "year": int(released[:4]) if released[:4].isdigit() else None,
+        "poster": f"{_POSTER}{data['posterPath']}" if data.get("posterPath") else "",
+        "seasons": seasons,
+        "fetched": time.time(),
+    }
+
+
+class Wishes:
+    def __init__(self, path: str) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._synced = 0.0
+        stored = read_json(path, {}) or {}
+        self._requests: Dict[str, Dict[str, Any]] = stored.get("requests", {})
+        self._titles: Dict[str, Dict[str, Any]] = stored.get("titles", {})
+
+    def sync(self, config: Dict[str, Any], force: bool = False) -> None:
+        """Take over the current Seerr state; requests that vanished are marked as removed."""
+        client = Seerr(config)
+        with self._lock:
+            if not force and self._synced and time.monotonic() - self._synced < _TTL:
+                return
+            plex_ids = {u["id"]: str(u["plexId"]) for u in client.users() if u.get("plexId")}
+            listed = client.requests()
+            now = time.time()
+            for request in listed:
+                record = _record(request, plex_ids)
+                if record:
+                    self._requests[str(request["id"])] = record  # replaces an earlier removed mark
+            # An empty Seerr after a reset must not turn every wish into a deleted one.
+            if listed:
+                present = {str(r["id"]) for r in listed}
+                for ident, record in self._requests.items():
+                    if ident not in present:
+                        record.setdefault("removed_at", now)
+            self._load_titles(client, now)
+            atomic_write_json(self._path, {"requests": self._requests, "titles": self._titles}, ensure_ascii=False)
+            self._synced = time.monotonic()
+
+    def _load_titles(self, client: Seerr, now: float) -> None:
+        def due(record: Dict[str, Any]) -> bool:
+            known = self._titles.get(f"{record['type']}-{record['tmdb']}")
+            return not known or (record["type"] == "show" and now - known["fetched"] > _DETAILS_MAX_AGE)
+
+        def load(item: Tuple[str, int]) -> None:
+            kind, tmdb = item
+            try:
+                data = client.details("tv" if kind == "show" else "movie", tmdb)
+                self._titles[f"{kind}-{tmdb}"] = _details(data)
+            except ServiceError as exc:
+                logger.warning("No details for %s %s: %s", kind, tmdb, exc)
+
+        missing = {(r["type"], r["tmdb"]) for r in self._requests.values() if due(r)}
+        if missing:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(load, missing))
+
+    def items(self, plays: List[Dict[str, Any]], user: Optional[str], machine_id: Optional[str]) -> List[Dict[str, Any]]:
+        """Wishes of ``user`` (None = everyone), each with its state and link target."""
+        with self._lock:
+            records = [(i, dict(r)) for i, r in self._requests.items() if user in (None, r["user"])]
+            titles = dict(self._titles)
+        seen = _Seen(plays)
+        out = []
+        for ident, record in _merged(records):
+            title = titles.get(f"{record['type']}-{record['tmdb']}")
+            if title and title["title"]:
+                out.append(_item(ident, record, title, seen, machine_id))
+        order = {"progress": 0, "ready": 1, "waiting": 2, "watched": 3, "removed": 4}
+        out.sort(key=lambda i: (order[i["status"]], -i["requested_at"]))
+        return out
+
+
+def _merged(records: List[Tuple[str, Dict[str, Any]]]) -> List[Tuple[str, Dict[str, Any]]]:
+    """One wish per person and title: seasons asked for separately belong together, and a wish
+    that was deleted and made again counts as the new one."""
+    groups: Dict[Tuple[str, str, int], List[Tuple[str, Dict[str, Any]]]] = {}
+    for ident, record in records:
+        groups.setdefault((record["user"], record["type"], record["tmdb"]), []).append((ident, record))
+    out = []
+    for group in groups.values():
+        alive = [g for g in group if not g[1].get("removed_at") and not g[1]["gone"]] or group
+        alive.sort(key=lambda g: g[1]["created"])
+        ident, merged = alive[0]
+        for _, other in alive[1:]:
+            merged["available"] = merged["available"] or other["available"]
+            merged["available_at"] = merged["available_at"] or other["available_at"]
+            merged["keys"] = list(dict.fromkeys(merged["keys"] + other["keys"]))
+            # No season list means the whole series.
+            both = merged["seasons"] and other["seasons"]
+            merged["seasons"] = sorted({*merged["seasons"], *other["seasons"]}) if both else []
+        out.append((ident, merged))
+    return out
+
+
+class _Seen:
+    """Lookup of plays per user, by Plex key and, because keys change on re-adding, by title."""
+
+    def __init__(self, plays: List[Dict[str, Any]]) -> None:
+        self._index: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
+        for play in plays:
+            for ref in (play["show_key"] or play["key"], f"title:{play['title'].casefold()}"):
+                self._index.setdefault((play["user"], play["type"], ref), []).append(play)
+
+    def of(self, record: Dict[str, Any], title: Dict[str, Any]) -> List[Dict[str, Any]]:
+        def find(ref: str) -> List[Dict[str, Any]]:
+            return self._index.get((record["user"], record["type"], ref), [])
+
+        found = [p for key in record["keys"] for p in find(key)]
+        for name in {title["title"].casefold(), title["original"].casefold()} - {""}:
+            for play in find(f"title:{name}"):
+                # Same-named films differ by year; an episode's year says nothing about its series.
+                same_year = not play["year"] or not title["year"] or abs(play["year"] - title["year"]) <= 1
+                if record["type"] == "show" or same_year:
+                    found.append(play)
+        return found
+
+
+def _item(ident: str, record: Dict[str, Any], title: Dict[str, Any], seen: _Seen,
+          machine_id: Optional[str]) -> Dict[str, Any]:
+    plays = seen.of(record, title)
+    episodes_seen = episodes_total = None
+    if record["type"] == "movie":
+        done = any(p["watched"] for p in plays)
+        progress = max((p["percent"] for p in plays), default=0) / 100
+    else:
+        wanted = record["seasons"] or [int(s) for s in title["seasons"] if s.isdigit() and s != "0"]
+        episodes_total = sum(title["seasons"].get(str(s), 0) for s in wanted)
+        episodes_seen = len({(p["season"], p["episode"]) for p in plays if p["watched"] and p["season"] in wanted})
+        done = 0 < episodes_total <= episodes_seen
+        progress = episodes_seen / episodes_total if episodes_total else 0
+
+    if done:
+        status = "watched"
+    elif record.get("removed_at") or record["gone"]:
+        status = "removed"
+    elif not record["available"]:
+        status = "waiting"
+    else:
+        status = "progress" if progress >= 0.02 else "ready"
+
+    arrived = record["available_at"]
+    key = record["keys"][0] if record["available"] and record["keys"] and status != "removed" else None
+    # Plex shows the owner's own artwork (cover files in the film folder); TMDB, where Seerr gets
+    # its covers, fills in for everything that is not in the library.
+    posters = [f"/api/stats/thumb/{key}"] if key else []
+    if title["poster"]:
+        posters.append(title["poster"])
+    return {
+        "id": ident, "user_id": record["user"], "title": title["title"], "year": title["year"],
+        "type": record["type"], "posters": posters, "status": status,
+        "requested_at": record["created"],
+        "wait_days": (arrived - record["created"]) / _DAY if arrived else None,
+        "waiting_days": (time.time() - record["created"]) / _DAY if status == "waiting" else None,
+        "progress": progress if status == "progress" else None,
+        "episodes_seen": episodes_seen, "episodes_total": episodes_total,
+        "machine_id": machine_id,
+        "rating_key": key,
+    }
