@@ -166,6 +166,15 @@ class PlexClient:
             if section.type == "show"
         ]
 
+    @staticmethod
+    def _movie_sections(server: PlexServer, section_ids: Optional[List[str]]) -> List[Any]:
+        """The server's movie libraries, limited to ``section_ids`` when given."""
+        wanted = {str(s) for s in section_ids} if section_ids else None
+        return [
+            s for s in server.library.sections()
+            if s.type == "movie" and (wanted is None or str(s.key) in wanted)
+        ]
+
     def fetch_all_movies(
         self,
         server: PlexServer,
@@ -173,18 +182,13 @@ class PlexClient:
         base_url: Optional[str] = None,
         manual_url: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        wanted = {str(s) for s in section_ids} if section_ids else None
         machine_id = server.machineIdentifier
         api_base = (base_url or getattr(server, "_baseurl", "") or "").rstrip("/")
         # Browser-friendly deep-link base: manual URL, else plex.direct → LAN IP.
         link_base = _lan_link_base(api_base, manual_url)
         logger.info("Deep-link base: %s", link_base)
         movies: List[Dict[str, Any]] = []
-        for section in server.library.sections():
-            if section.type != "movie":
-                continue
-            if wanted is not None and str(section.key) not in wanted:
-                continue
+        for section in self._movie_sections(server, section_ids):
             for movie in section.all():
                 movies.append(self._movie_dict(movie, machine_id, link_base))
         logger.info("Fetched %d movies from Plex", len(movies))
@@ -195,13 +199,8 @@ class PlexClient:
     ) -> Dict[str, Optional[str]]:
         """Map rating_key → Plex Discover id from the section listing (no per-movie
         fetch), to backfill plex_guid onto an existing cache without a full re-sync."""
-        wanted = {str(s) for s in section_ids} if section_ids else None
         out: Dict[str, Optional[str]] = {}
-        for section in server.library.sections():
-            if section.type != "movie":
-                continue
-            if wanted is not None and str(section.key) not in wanted:
-                continue
+        for section in self._movie_sections(server, section_ids):
             for movie in section.all():
                 out[str(movie.ratingKey)] = _parse_plex_guid(getattr(movie, "guid", None))
         return out

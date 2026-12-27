@@ -1,30 +1,20 @@
 """Film-music theme enrichment API: run background batches, report status, list eligible."""
 from __future__ import annotations
 
-import json
-from typing import Any, Dict, Optional
-
 from flask import Blueprint, jsonify, request
 
 import quiz_hints
 import theme_enrichment
 import theme_quiz
+from routes.common import hint_level, parse_filters
 from routes.library import proxy_plex_image, thumb as _library_thumb
 from services import library_cache
 
 bp = Blueprint("themes", __name__, url_prefix="/api/themes")
 
 
-def _parse_filters() -> Optional[Dict[str, Any]]:
-    """Decode the optional ?filters=<json> dice-style pre-filter (None when absent/invalid)."""
-    raw = request.args.get("filters")
-    if not raw:
-        return None
-    try:
-        data = json.loads(raw)
-    except (ValueError, TypeError):
-        return None
-    return data if isinstance(data, dict) and data else None
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 @bp.post("/enrich")
@@ -32,14 +22,11 @@ def enrich():
     """Start a background batch of ``count`` random uncached movies (default 200; "all" = the lot)."""
     body = request.get_json(silent=True) or {}
     raw = body.get("count", 200)
-    if raw == "all" or (isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw <= 0):
-        count: object = "all"
-    elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        count = int(raw)
+    if raw == "all" or (_is_number(raw) and raw <= 0):
+        count = None
     else:
-        count = 200
-    result = theme_enrichment.start_enrichment_batch(count)
-    return jsonify(result)
+        count = int(raw) if _is_number(raw) else 200
+    return jsonify(theme_enrichment.start_enrichment_batch(count))
 
 
 @bp.get("/status")
@@ -63,14 +50,14 @@ def retry_previews():
     themes that still lack a preview_url (fills missing previews, never overwrites)."""
     body = request.get_json(silent=True) or {}
     raw = body.get("count", 200)
-    count = int(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 200
+    count = int(raw) if _is_number(raw) else 200
     return jsonify(theme_enrichment.start_preview_retry(count))
 
 
 @bp.get("/eligible")
 def eligible():
     """Ids (and count) of cached movies with a streamable preview, optionally pre-filtered."""
-    ids = theme_quiz.eligible_ids(_parse_filters())
+    ids = theme_quiz.eligible_ids(parse_filters())
     return jsonify({"count": len(ids), "ids": ids})
 
 
@@ -78,7 +65,7 @@ def eligible():
 def question():
     """A sound question: {question_id, preview_url, difficulty}. Leaks NO answer text."""
     difficulty = (request.args.get("difficulty") or "medium").strip().lower()
-    payload = theme_quiz.new_question(difficulty, _parse_filters())
+    payload = theme_quiz.new_question(difficulty, parse_filters())
     if payload is None:
         return jsonify({"error": "Keine Film-Themes verfügbar"}), 404
     return jsonify(payload)
@@ -153,6 +140,4 @@ def hint():
     target = theme_quiz.primary_target(str(body.get("question_id") or ""))
     if not target:
         return jsonify({"error": "Frage abgelaufen"}), 404
-    level = body.get("level", 1)
-    level = int(level) if isinstance(level, (int, float)) and not isinstance(level, bool) else 1
-    return jsonify(quiz_hints.reveal_letters(target, max(0, level)))
+    return jsonify(quiz_hints.reveal_letters(target, hint_level(body)))

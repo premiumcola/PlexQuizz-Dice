@@ -9,9 +9,8 @@ downloaded or persisted.
 
 This module is intentionally self-contained: it reads ``data/library_cache.json``
 directly and never imports ``services``. Importing ``services`` would re-run the app's
-boot-time side effects (some of which rewrite ``library_cache.json``), so keeping this
-module decoupled lets a standalone enrichment run — e.g. the validation script — touch
-*only* ``theme_cache.json`` and leave every protected data file byte-identical.
+boot-time side effects (some of which rewrite ``library_cache.json``); decoupled, this
+module writes *only* ``theme_cache.json``.
 """
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ import re
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
@@ -348,8 +347,8 @@ def load_theme_cache() -> Dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _store_entry(movie_id: str, entry: dict) -> int:
-    """Additively merge one entry into theme_cache.json; return the new total count.
+def _store_entry(movie_id: str, entry: dict) -> None:
+    """Additively merge one entry into theme_cache.json.
 
     Reloads under the lock and uses setdefault semantics so concurrent writers (or the
     live app) never lose entries, and an already-present id is never overwritten.
@@ -358,22 +357,22 @@ def _store_entry(movie_id: str, entry: dict) -> int:
         cache = load_theme_cache()
         cache.setdefault(movie_id, entry)
         atomic_write_json(_THEME_PATH, cache, ensure_ascii=False)
-        return len(cache)
 
 
-def list_eligible() -> List[str]:
-    """Ids of cached movies that have a streamable preview (eligible for the quiz)."""
-    cache = load_theme_cache()
-    return [mid for mid, e in cache.items() if isinstance(e, dict) and e.get("preview_url")]
+def eligible_entries() -> List[Tuple[str, Dict[str, Any]]]:
+    """(movie_id, entry) of every cached movie with a streamable preview — the quiz pool."""
+    return [
+        (mid, e) for mid, e in load_theme_cache().items()
+        if isinstance(e, dict) and e.get("preview_url")
+    ]
 
 
 def random_sample() -> Optional[Dict[str, Any]]:
     """A random eligible cache entry for the Settings 'play a sample' diagnostic. None if none."""
-    cache = load_theme_cache()
-    eligible = [e for e in cache.values() if isinstance(e, dict) and e.get("preview_url")]
+    eligible = eligible_entries()
     if not eligible:
         return None
-    entry = random.choice(eligible)
+    _, entry = random.choice(eligible)
     return {
         "preview_url": entry.get("preview_url"),
         "title": entry.get("title"),
@@ -382,126 +381,20 @@ def random_sample() -> Optional[Dict[str, Any]]:
     }
 
 
-def _partition_uncached(
-    movies: List[Dict[str, Any]], cache: Dict[str, Any]
-) -> Tuple[List[Dict[str, Any]], int]:
-    """Split movies into (not-yet-cached list, already-cached count) by stable id."""
-    uncached: List[Dict[str, Any]] = []
-    already = 0
-    for movie in movies:
-        movie_id = _stable_id(movie)
-        if not movie_id:
-            continue
-        if movie_id in cache:
-            already += 1
-        else:
-            uncached.append(movie)
-    return uncached, already
-
-
-def run_enrichment(limit: int | None = None) -> dict:
-    """Enrich up to ``limit`` not-yet-cached movies, additively into theme_cache.json.
-
-    Sequential, synchronous pass. Movies already in the cache are skipped; movies whose
-    theme lookup fails are left uncached (retried by a later run). Returns a summary
-    dict and writes ONLY theme_cache.json (never the protected data files).
-    """
-    movies = _load_movies()
+def _uncached(movies: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The movies (with a stable id) that theme_cache.json doesn't cover yet."""
     cache = load_theme_cache()
-    uncached, already_cached = _partition_uncached(movies, cache)
-    batch = uncached if limit is None else uncached[: max(0, limit)]
-    _reset_metrics(cache_hits=already_cached)
-    logger.info("Theme enrichment: %d movies, enriching %d (already cached %d)",
-                len(movies), len(batch), already_cached)
-
-    processed = 0
-    matched = 0
-    total = len(cache)
-    for movie in batch:
-        movie_id = _stable_id(movie)
-        entry = None
-        try:
-            entry = enrich_movie(movie)
-        except Exception as exc:  # noqa: BLE001 — one bad film must not abort the batch
-            logger.warning("Enrichment failed for id=%s: %s", movie_id, exc)
-        processed += 1
-        if entry is None:
-            continue  # transient failure: leave uncached so a later run retries it
-        total = _store_entry(movie_id, entry)
-        if entry.get("eligible"):
-            matched += 1
-
-    _log_pass_metrics(len(movies))
-    return {
-        "processed": processed,
-        "matched": matched,
-        "skipped_no_match": processed - matched,
-        "already_cached": already_cached,
-        "total_in_cache": total,
-    }
+    return [m for m in movies if (mid := _stable_id(m)) and mid not in cache]
 
 
 # ---- Background, randomized batch runner (L2) ----
 
-def _run_batch(count: int) -> None:
-    """Enrich a random sample of uncached movies one at a time, updating live status.
-
-    Per-movie failures are logged and counted as no-match (left uncached for retry); a
-    fatal error is recorded in _status['error']. Runs in a daemon thread.
-    """
-    batch: List[Dict[str, Any]] = []
-    try:
-        movies = _load_movies()
-        cache = load_theme_cache()
-        uncached, _ = _partition_uncached(movies, cache)
-        _reset_metrics(cache_hits=max(0, len(movies) - len(uncached)))
-        random.shuffle(uncached)
-        batch = uncached[: max(0, count)]
-        logger.info("Theme batch: %d uncached, processing %d at random", len(uncached), len(batch))
-        for movie in batch:
-            movie_id = _stable_id(movie)
-            entry = None
-            try:
-                entry = enrich_movie(movie)
-            except Exception as exc:  # noqa: BLE001 — per-movie failure must not stop the batch
-                logger.warning("Batch enrichment failed for id=%s: %s", movie_id, exc)
-            if entry is not None and movie_id:
-                _store_entry(movie_id, entry)
-            with _status_lock:
-                _status["processed"] += 1
-                if entry is not None and entry.get("eligible"):
-                    _status["matched"] += 1
-    except Exception as exc:  # noqa: BLE001 — fatal: surface the exact message to the UI
-        logger.exception("Theme batch crashed")
-        with _status_lock:
-            _status["error"] = str(exc)
-    finally:
-        with _status_lock:
-            _status["running"] = False
-            _status["finished_at"] = _now_iso()
-        _log_pass_metrics(len(batch))
-        logger.info("Theme batch finished")
-
-
-def _resolve_batch_target(count: Any) -> int:
-    """Resolve a requested batch size to a concrete target.
-
-    ``"all"`` or a non-positive number means "every not-yet-cached movie"; otherwise the given
-    count (min 1), capped at what is left so the progress display can reach its target."""
-    process_all = count == "all" or (
-        isinstance(count, (int, float)) and not isinstance(count, bool) and count <= 0
-    )
-    uncached, _ = _partition_uncached(_load_movies(), load_theme_cache())
-    return len(uncached) if process_all else min(max(1, int(count)), len(uncached))
-
-
-def start_enrichment_batch(count: Any) -> dict:
-    """Kick off a background batch of ``count`` random uncached movies (``"all"`` = the lot).
+def _start_run(mode: str, target: int, worker: Callable[[int], None]) -> dict:
+    """Claim the single runner slot and process ``target`` items on a daemon thread.
 
     Returns ``{"started": False, "reason": "already_running"}`` if a run is in progress,
     otherwise ``{"started": True, "target": N}`` immediately (work continues async).
     """
-    target = _resolve_batch_target(count)
     with _status_lock:
         if _status["running"]:
             return {"started": False, "reason": "already_running"}
@@ -510,13 +403,67 @@ def start_enrichment_batch(count: Any) -> dict:
             "processed": 0,
             "target": target,
             "matched": 0,
-            "mode": "enrich",
+            "mode": mode,
             "started_at": _now_iso(),
             "finished_at": None,
             "error": None,
         })
-    threading.Thread(target=_run_batch, args=(target,), daemon=True).start()
+    threading.Thread(target=_run_worker, args=(worker, mode, target), daemon=True).start()
     return {"started": True, "target": target}
+
+
+def _run_worker(worker: Callable[[int], None], mode: str, count: int) -> None:
+    """Thread body: run ``worker(count)``, always releasing the slot and surfacing a crash."""
+    try:
+        worker(count)
+    except Exception as exc:  # noqa: BLE001 — fatal: surface the exact message to the UI
+        logger.exception("Theme %s run crashed", mode)
+        with _status_lock:
+            _status["error"] = str(exc)
+    finally:
+        with _status_lock:
+            _status["running"] = False
+            _status["finished_at"] = _now_iso()
+        logger.info("Theme %s run finished", mode)
+
+
+def _count_processed(matched: bool) -> None:
+    with _status_lock:
+        _status["processed"] += 1
+        if matched:
+            _status["matched"] += 1
+
+
+def _enrich_batch(count: int) -> None:
+    """Enrich a random sample of uncached movies one at a time.
+
+    Per-movie failures are logged and counted as no-match (left uncached for retry)."""
+    movies = _load_movies()
+    uncached = _uncached(movies)
+    _reset_metrics(cache_hits=len(movies) - len(uncached))
+    random.shuffle(uncached)
+    batch = uncached[:count]
+    logger.info("Theme batch: %d uncached, processing %d at random", len(uncached), len(batch))
+    for movie in batch:
+        movie_id = _stable_id(movie)
+        entry = None
+        try:
+            entry = enrich_movie(movie)
+        except Exception as exc:  # noqa: BLE001 — per-movie failure must not stop the batch
+            logger.warning("Batch enrichment failed for id=%s: %s", movie_id, exc)
+        if entry is not None:
+            _store_entry(movie_id, entry)
+        _count_processed(bool(entry and entry.get("eligible")))
+    _log_pass_metrics(len(batch))
+
+
+def start_enrichment_batch(count: Optional[int]) -> dict:
+    """Kick off a background batch of ``count`` random uncached movies (``None`` = the lot).
+
+    Capped at what is left, so the progress display can reach its target."""
+    remaining = len(_uncached(_load_movies()))
+    target = remaining if count is None else min(max(1, count), remaining)
+    return _start_run("enrich", target, _enrich_batch)
 
 
 # ---- Keyless preview retry (U1): re-run iTunes for themes that still lack a preview ----
@@ -548,64 +495,34 @@ def _update_preview(movie_id: str, preview: dict) -> None:
         atomic_write_json(_THEME_PATH, cache, ensure_ascii=False)
 
 
-def _run_preview_retry(count: int) -> None:
+def _retry_previews(count: int) -> None:
     """Re-run the iTunes lookup for up to ``count`` preview-less themed entries (keyless)."""
-    try:
-        retryable = _retryable(load_theme_cache())
-        random.shuffle(retryable)
-        batch = retryable[: max(0, count)]
-        logger.info("Preview retry: %d retryable, processing %d", len(retryable), len(batch))
-        for movie_id, entry in batch:
-            preview = None
-            try:
-                preview = search_itunes_preview(entry.get("composer") or "", entry.get("theme_title") or "")
-            except Exception as exc:  # noqa: BLE001 — one bad lookup must not stop the batch
-                logger.warning("Preview retry failed for id=%s: %s", movie_id, exc)
-            hit = bool(preview and preview.get("preview_url"))
-            if hit:
-                _update_preview(movie_id, preview)
-            with _status_lock:
-                _status["processed"] += 1
-                if hit:
-                    _status["matched"] += 1
-    except Exception as exc:  # noqa: BLE001 — fatal: surface the message to the UI
-        logger.exception("Preview retry crashed")
-        with _status_lock:
-            _status["error"] = str(exc)
-    finally:
-        with _status_lock:
-            _status["running"] = False
-            _status["finished_at"] = _now_iso()
-        logger.info("Preview retry finished")
+    retryable = _retryable(load_theme_cache())
+    random.shuffle(retryable)
+    batch = retryable[:count]
+    logger.info("Preview retry: %d retryable, processing %d", len(retryable), len(batch))
+    for movie_id, entry in batch:
+        preview = None
+        try:
+            preview = search_itunes_preview(entry.get("composer") or "", entry.get("theme_title") or "")
+        except Exception as exc:  # noqa: BLE001 — one bad lookup must not stop the batch
+            logger.warning("Preview retry failed for id=%s: %s", movie_id, exc)
+        hit = bool(preview and preview.get("preview_url"))
+        if hit:
+            _update_preview(movie_id, preview)
+        _count_processed(hit)
 
 
 def start_preview_retry(count: int) -> dict:
     """Kick off a keyless background pass that fills previews for already-identified themes.
 
     Returns ``{"started": False, "reason": "nothing_to_retry"}`` when nothing is retryable,
-    ``{"started": False, "reason": "already_running"}`` if a pass is in progress, else
-    ``{"started": True, "target": N}`` immediately.
+    else the result of ``_start_run``.
     """
-    count = max(1, int(count))
     retryable = len(_retryable(load_theme_cache()))
     if retryable == 0:
         return {"started": False, "reason": "nothing_to_retry"}
-    target = min(count, retryable)
-    with _status_lock:
-        if _status["running"]:
-            return {"started": False, "reason": "already_running"}
-        _status.update({
-            "running": True,
-            "processed": 0,
-            "target": target,
-            "matched": 0,
-            "mode": "retry",
-            "started_at": _now_iso(),
-            "finished_at": None,
-            "error": None,
-        })
-    threading.Thread(target=_run_preview_retry, args=(count,), daemon=True).start()
-    return {"started": True, "target": target}
+    return _start_run("retry", min(max(1, count), retryable), _retry_previews)
 
 
 def get_status() -> dict:

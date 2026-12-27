@@ -9,7 +9,6 @@ never row-aligned.
 """
 from __future__ import annotations
 
-import logging
 import random
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -17,7 +16,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from quiz.library import QuizLibrary
 from quiz.modes import _REDACT_RE, _censor_plot, _chip, _opt, _poster
 
-logger = logging.getLogger(__name__)
 
 PAIRS_PER_ROUND = 5
 

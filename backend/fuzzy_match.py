@@ -7,12 +7,9 @@ quizzes — import it, never re-implement.
 """
 from __future__ import annotations
 
-import logging
 import re
 import unicodedata
 from typing import Set
-
-logger = logging.getLogger(__name__)
 
 # Leading articles dropped during normalisation (de / en / fr / es / it).
 _ARTICLES = {"der", "die", "das", "the", "a", "an", "le", "la", "el", "il", "ein", "eine"}

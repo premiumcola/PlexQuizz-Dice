@@ -6,13 +6,12 @@ never dropped. No other file is touched.
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from atomic_io import atomic_write_json
+from atomic_io import atomic_write_json, read_json
 
 logger = logging.getLogger(__name__)
 
@@ -27,12 +26,8 @@ def cache_exists() -> bool:
 
 def load_cache() -> Dict[str, Any]:
     """Return the cache dict, or {} when missing / unparseable."""
-    try:
-        with open(_CACHE_PATH, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    data = read_json(_CACHE_PATH)
+    return data if isinstance(data, dict) else {}
 
 
 def write_cache(entries: List[Dict[str, Any]]) -> None:
