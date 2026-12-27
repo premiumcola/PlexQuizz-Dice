@@ -66,9 +66,22 @@ body {
   min-height: var(--app-height, 100dvh);
   display: flex;
   flex-direction: column;
-  position: relative; /* anchor of the floating bar */
-  /* Like the Plex app: grey at the top left, fading to near black. */
-  background: radial-gradient(130% 75% at 0% 0%, #242427 0%, #131316 50%, #09090b 100%);
+  position: relative; /* anchor of the floating bar and the background layer */
+  isolation: isolate;
+  background: linear-gradient(to right, #080808, #1c1c1c);
+}
+/* The Plex app's background, measured from a screenshot: light grey at the top left, near black at
+   the top right and bottom left, a little lighter again at the bottom right. This layer holds the
+   top edge and fades out downwards into the bottom edge above. */
+#root::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to right, #303030, #090909);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(to bottom, #000, transparent);
 }
 
 /* The floating bar on phones, and the room it takes at the end of every page. Desktop has its nav
@@ -87,10 +100,21 @@ body {
 }
 .floating-nav {
   bottom: var(--nav-bottom);
-  background: rgba(48, 48, 52, 0.78);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
-  backdrop-filter: blur(22px) saturate(170%);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  /* Clear glass: content stays recognisable behind it, the rim catches the light. */
+  background: rgba(128, 128, 132, 0.3);
+  -webkit-backdrop-filter: blur(7px) saturate(160%) brightness(0.8);
+  backdrop-filter: blur(7px) saturate(160%) brightness(0.8);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.14),
+    inset 0 0 14px rgba(255, 255, 255, 0.07),
+    0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.floating-nav button {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.floating-nav svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 
 /* Respect the iPhone home-indicator / notch safe areas. */

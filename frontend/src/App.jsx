@@ -38,7 +38,7 @@ function NavItem({ active, onClick, icon: Icon, label, vertical }) {
   const base = vertical
     ? 'flex-1 min-h-[56px] flex flex-col items-center justify-center gap-0.5 rounded-full text-xs font-semibold'
     : 'flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium';
-  const activeTone = vertical ? 'bg-white/15 text-[#f5a623]' : 'bg-amber-400 text-zinc-950';
+  const activeTone = vertical ? 'bg-zinc-900/75 text-[#f5a623]' : 'bg-amber-400 text-zinc-950';
   return (
     <button
       type="button"
@@ -57,6 +57,7 @@ export default function App() {
   const { user, loading: authLoading, canManage, setUser, refresh: refreshAuth } = useAuth();
   const [needSettings, setNeedSettings] = useState(false);
   const [launched, setLaunched] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   // Which settings sub-section is shown — lifted out of Settings.jsx so the top nav drives it.
   const [settingsSection, setSettingsSection] = useState('plex');
   const tab = activeTab(pathname);
@@ -131,22 +132,13 @@ export default function App() {
     // and fills the screen; the mobile bar floats above it, and .nav-space keeps the last content
     // reachable.
     <>
-      {/* Status-bar scrim — the STRONG top dark gradient: fully opaque black at the very top
-          edge (0%) → an even linear fade to fully transparent exactly at the blue mark, the
-          bottom of the Dynamic Island (height = safe-area-inset-top). Nothing renders below
-          that mark. Own layer (translateZ) so it never jumps on iOS scroll. */}
+      {/* Status-bar scrim: keeps clock and battery readable once content scrolls beneath them. At the
+          top of a page it is gone, so the grey of the background reaches the screen edge. */}
       {!immersive && (
         <div
           aria-hidden="true"
-          className="fixed top-0 inset-x-0 z-50 pointer-events-none"
-          style={{
-            height: 'env(safe-area-inset-top)',
-            transform: 'translateZ(0)',
-            background:
-              'linear-gradient(to bottom, '
-              + 'rgba(0, 0, 0, 1) 0%, '
-              + 'rgba(0, 0, 0, 0) 100%)',
-          }}
+          className={`fixed top-0 inset-x-0 z-50 pointer-events-none bg-gradient-to-b from-black to-transparent transition-opacity ${scrolled ? 'opacity-100' : 'opacity-0'}`}
+          style={{ height: 'env(safe-area-inset-top)', transform: 'translateZ(0)' }}
         />
       )}
       {showBanner && (
@@ -157,7 +149,7 @@ export default function App() {
 
       {/* Immersive quiz play locks itself to one 100dvh viewport, so main must NOT scroll there
           (otherwise the app-height overshoot below the dvh cap would add a scrollable strip). */}
-      <main className={`flex-1 min-h-0 ${immersive ? 'overflow-hidden' : 'overflow-y-auto nav-space'} ${immersive || showBanner ? '' : 'safe-top'}`}>
+      <main onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className={`flex-1 min-h-0 ${immersive ? 'overflow-hidden' : 'overflow-y-auto nav-space'} ${immersive || showBanner ? '' : 'safe-top'}`}>
         {/* Mobile: the settings sub-sections live in a top bar (the bottom bar keeps the main items).
             Desktop shows them in the morphed top-right nav instead (lg:hidden here). */}
         {inSettings && (
