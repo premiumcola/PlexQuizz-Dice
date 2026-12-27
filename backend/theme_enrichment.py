@@ -142,13 +142,11 @@ def _parse_theme_json(text: str) -> Optional[Dict[str, str]]:
     if not text:
         return None
     cleaned = _FENCE_RE.sub("", text.strip()).strip()
-    if not cleaned.startswith("{"):
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start == -1 or end <= start:
-            return None
-        cleaned = cleaned[start : end + 1]
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start == -1 or end <= start:
+        return None
     try:
-        data = json.loads(cleaned)
+        data = json.loads(cleaned[start : end + 1])
     except (ValueError, TypeError):
         return None
     if not isinstance(data, dict):
@@ -489,15 +487,12 @@ def _resolve_batch_target(count: Any) -> int:
     """Resolve a requested batch size to a concrete target.
 
     ``"all"`` or a non-positive number means "every not-yet-cached movie"; otherwise the given
-    count (min 1)."""
+    count (min 1), capped at what is left so the progress display can reach its target."""
     process_all = count == "all" or (
         isinstance(count, (int, float)) and not isinstance(count, bool) and count <= 0
     )
-    if process_all:
-        movies = _load_movies()
-        uncached, _ = _partition_uncached(movies, load_theme_cache())
-        return len(uncached)
-    return max(1, int(count))
+    uncached, _ = _partition_uncached(_load_movies(), load_theme_cache())
+    return len(uncached) if process_all else min(max(1, int(count)), len(uncached))
 
 
 def start_enrichment_batch(count: Any) -> dict:

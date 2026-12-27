@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Iterable, Optional
 
 from PIL import Image, ImageOps
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 _DIR = os.path.join(DATA_DIR, "quiz_photos")
 _MAX_SIDE = 1200
+_ORPHAN_AGE_SECONDS = 24 * 3600
 
 
 def _ensure_dir() -> None:
@@ -49,12 +51,19 @@ def get_path(photo_id: str, width: Optional[int] = None) -> Optional[str]:
     variant = _variant_path(photo_id, width)
     if os.path.exists(variant):
         return variant
+    # Build aside, then rename: a parallel request must never be served a half-written file.
+    tmp = f"{variant}.{os.urandom(4).hex()}.tmp"
     try:
         image = Image.open(base).convert("RGB")
         image.thumbnail((width, width))
-        image.save(variant, "JPEG", quality=80)
+        image.save(tmp, "JPEG", quality=80)
+        os.replace(tmp, variant)
         return variant
     except Exception:  # noqa: BLE001 — fall back to the full image
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
         return base
 
 
@@ -74,8 +83,10 @@ def delete(photo_id: Optional[str]) -> None:
 
 
 def cleanup_orphans(valid_ids: Iterable[str]) -> None:
-    """Delete any stored photo whose id isn't referenced by a saved round."""
+    """Delete any stored photo whose id isn't referenced by a saved round. Recent ones stay:
+    their round may still be in play (sound rounds survive a server restart)."""
     valid = set(valid_ids)
+    cutoff = time.time() - _ORPHAN_AGE_SECONDS
     try:
         names = os.listdir(_DIR)
     except OSError:
@@ -85,7 +96,9 @@ def cleanup_orphans(valid_ids: Iterable[str]) -> None:
             continue
         photo_id = name[:-4].split("_w")[0]
         if photo_id not in valid:
+            path = os.path.join(_DIR, name)
             try:
-                os.remove(os.path.join(_DIR, name))
+                if os.path.getmtime(path) < cutoff:
+                    os.remove(path)
             except OSError:
                 pass

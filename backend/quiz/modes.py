@@ -195,7 +195,8 @@ def b_cover_to_genre(m, lib):
     pg = lib.primary_genre(m)
     if not pg:
         return None
-    others = lib.value_distractors(pg, list(lib.genres), 3)
+    # The film's further genres would be right answers too, so they can't be distractors.
+    others = lib.value_distractors(pg, lib.genres - set(m.get("genres") or []), 3)
     if len(others) < 3:
         return None
     return {"stem": _poster_stem(m), **_single(_chip(pg), [_chip(o) for o in others])}
@@ -307,7 +308,7 @@ def b_movie_to_country(m, lib):
     if not countries:
         return None
     correct = countries[0]
-    others = lib.value_distractors(correct, list(lib.countries), 3)
+    others = lib.value_distractors(correct, lib.countries - set(countries), 3)  # co-producers are right too
     if len(others) < 3:
         return None
     return {"stem": _movie_art_stem(m), **_single(_chip(correct), [_chip(o) for o in others])}
@@ -429,7 +430,7 @@ def b_two_actors_to_shared(m, lib):
         if len(distract) == 3:
             break
     if len(distract) < 3:
-        distract += lib.movie_distractors(m, "genre_adjacent", 3 - len(distract), exclude=[d["key"] for d in distract])
+        distract += lib.movie_distractors(m, "genre_adjacent", 3 - len(distract), exclude=both | {d["key"] for d in distract})
     if len(distract) < 3:
         return None
     stem = _text_stem(f"{a1['name']} & {a2['name']}")
@@ -497,7 +498,7 @@ def _pool(*tokens):
             elif tok == "tagline":
                 out = [m for m in out if (m.get("tagline") or "").strip()]
             else:
-                out = [m for m in out if m.get(tok)]
+                out = [m for m in out if m.get(tok) or m.get(tok) == 0]  # FSK 0 is a value
         return out
     return picker
 

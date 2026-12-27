@@ -70,6 +70,7 @@ class Session:
         self._visit_count: int = 1 if order else 0
         self.started_at_utc: Optional[str] = None
         self.completed_at_utc: Optional[str] = None
+        self._lock = threading.Lock()  # a double-tap arrives on two gunicorn threads
         self.ended = False  # set on abandon — keeps the session alive for the Auflösung
 
     # ---- Mastery flow ----
@@ -108,6 +109,17 @@ class Session:
         chosen_option_id: Optional[str],
         time_ms: Optional[int],
         chosen_ids: Optional[List[str]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Score one answer and serve the next question. None if the question is unknown."""
+        with self._lock:
+            return self._record(question_id, chosen_option_id, time_ms, chosen_ids)
+
+    def _record(
+        self,
+        question_id: str,
+        chosen_option_id: Optional[str],
+        time_ms: Optional[int],
+        chosen_ids: Optional[List[str]],
     ) -> Optional[Dict[str, Any]]:
         question = self._by_id.get(question_id)
         if not question:
