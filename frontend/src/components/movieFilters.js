@@ -114,11 +114,13 @@ export function useMovieFilters(movies) {
   }, [movies]);
   const allGenres = useMemo(() => [...new Set(movies.flatMap((m) => m.g || []))].sort(), [movies]);
 
-  // Snap an unset year range to the library bounds once the library arrives.
+  // Snap an unset year range to the library bounds once the library arrives. Not before: the
+  // fallback bounds of an empty library would stick and act as a real year filter.
   useEffect(() => {
+    if (movies.length === 0) return;
     setYearMin((prev) => (prev == null ? yearBounds.min : Math.max(yearBounds.min, prev)));
     setYearMax((prev) => (prev == null ? yearBounds.max : Math.min(yearBounds.max, prev)));
-  }, [yearBounds.min, yearBounds.max]);
+  }, [movies.length, yearBounds.min, yearBounds.max]);
 
   const effYearMin = yearMin ?? yearBounds.min;
   const effYearMax = yearMax ?? yearBounds.max;

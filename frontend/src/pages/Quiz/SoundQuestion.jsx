@@ -154,8 +154,8 @@ export default function SoundQuestion({ question, soundOn = true, paused = false
       const ans = await answerThemeGuess(question.question_id, guess.trim());
       if (ans.correct && ans.reveal) resolveCorrect(ans.reveal);
       else resolveWrong();
-    } catch {
-      resolveWrong();
+    } catch (e) {
+      if (e.status) resolveWrong(); // no status = offline → the guess stays, try again
     }
   };
 
@@ -198,6 +198,7 @@ export default function SoundQuestion({ question, soundOn = true, paused = false
           const a = e.currentTarget;
           if (a.duration) setProgress(a.currentTime / a.duration);
         }}
+        onPause={() => setPlaying(false)} // also when iOS interrupts playback
         onEnded={() => setPlaying(false)}
       />
 

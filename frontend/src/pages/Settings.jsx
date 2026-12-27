@@ -191,10 +191,14 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
   const pollRef = useRef(null);
   const timeoutRef = useRef(null);
   const popupRef = useRef(null);
+  const loginRef = useRef(0); // current login attempt; anything older is void
+  const toastTimer = useRef(null);
+  const testedUrl = useRef(''); // server address the loaded libraries belong to
 
   const showToast = useCallback((type, msg) => {
     setToast({ type, msg });
-    setTimeout(() => setToast(null), 3200);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
   const copyText = useCallback((text) => {
@@ -319,8 +323,11 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
     setTesting(true);
     setTestError('');
     setTestResult(null);
+    const url = composeUrl();
+    if (url !== testedUrl.current) { setSections([]); setTvSections([]); } // another server's list
+    testedUrl.current = url;
     try {
-      const res = await testConnection({ url: composeUrl(), ssl });
+      const res = await testConnection({ url, ssl });
       setTvSections(res.tv_sections || []);
       setTestResult(res);
       setSections(res.library_sections || []);
@@ -373,6 +380,7 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
 
   // ---- OAuth PIN login ----
   const stopPolling = useCallback(() => {
+    loginRef.current += 1;
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
     setPolling(false);
@@ -412,6 +420,10 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
       return;
     }
     popupRef.current = popup;
+    stopPolling();
+    const attempt = loginRef.current;
+    const stale = () => attempt !== loginRef.current; // cancelled, restarted or page left
+    setPolling(true); // right away, so a second tap can't start a parallel login
     try {
       popup.document.write(
         '<!doctype html><meta charset="utf-8"><title>Plex</title>'
@@ -428,10 +440,11 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
     if (!id) {
       try {
         const res = await ensurePlexClientId();
+        if (stale()) return;
         id = res.client_id;
         setClientId(id);
       } catch {
-        failLogin('Backend nicht erreichbar');
+        if (!stale()) failLogin('Backend nicht erreichbar');
         return;
       }
     }
@@ -440,9 +453,10 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
     try {
       pin = await createPlexPin();
     } catch (e) {
-      failLogin(loginErrorMessage(e));
+      if (!stale()) failLogin(loginErrorMessage(e));
       return;
     }
+    if (stale()) return;
 
     // Past this point any unexpected throw (popup gone, etc.) must still tear the
     // popup down, so the whole tail is guarded by failLogin too.
@@ -453,23 +467,20 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
         `context[device][product]=${encodeURIComponent('PlexDice')}`,
       ].join('&');
       popup.location.href = `https://app.plex.tv/auth#?${params}`;
-      setPolling(true);
 
       pollRef.current = setInterval(async () => {
         try {
           const res = await checkPlexPin(pin.id);
-          if (res.ok) handleLoginSuccess(res.user);
+          if (res.ok && !stale()) handleLoginSuccess(res.user);
         } catch {
           /* transient network error — keep polling */
         }
       }, POLL_INTERVAL);
 
-      timeoutRef.current = setTimeout(() => {
-        stopPolling();
-        const msg = 'Zeitüberschreitung – bitte erneut versuchen';
-        setLoginError(msg);
-        showToast('error', msg);
-      }, LOGIN_TIMEOUT);
+      timeoutRef.current = setTimeout(
+        () => failLogin('Zeitüberschreitung – bitte erneut versuchen'),
+        LOGIN_TIMEOUT,
+      );
     } catch (e) {
       failLogin(loginErrorMessage(e));
     }
@@ -486,6 +497,7 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
     setServers([]);
     setSelectedServer('');
     setSections([]);
+    setTvSections([]);
     setTestResult(null);
     showToast('success', 'Abgemeldet');
   };
@@ -506,7 +518,8 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
 
   // Load movie sections when the Bibliotheken tab is shown and a host is known.
   useEffect(() => {
-    if (section === 'bibliotheken' && user && hostname && sections.length === 0 && !testing) doTest();
+    if (section !== 'bibliotheken' || !user || !hostname || testing) return;
+    if (sections.length === 0 || composeUrl() !== testedUrl.current) doTest();
   }, [section, hostname, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clean up timers on unmount.
@@ -726,6 +739,12 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
             {!user && (
               <div className="p-4 rounded-2xl bg-amber-500/15 text-amber-100 text-sm flex items-center gap-2">
                 <AlertCircle className="w-4 h-4" /> Bitte zuerst im Plex-Tab anmelden.
+              </div>
+            )}
+
+            {user && !testing && testError && (
+              <div className="mb-3 p-3 rounded-xl bg-rose-500/15 text-rose-200 text-sm flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" /> {testError}
               </div>
             )}
 

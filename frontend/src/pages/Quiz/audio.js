@@ -18,10 +18,15 @@ let soundEnabled = true; // mirrors the quiz Sound toggle; read synchronously he
 const buffers = {}; // name -> decoded AudioBuffer
 const loading = {}; // name -> Promise<AudioBuffer | null>
 
+// iOS parks the context as 'suspended', or as 'interrupted' after a call or a screen lock.
+function wake(c) {
+  if (c.state !== 'running') c.resume().catch(() => {});
+}
+
 function ensureCtx() {
   try {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    wake(ctx);
   } catch {
     ctx = null;
   }
@@ -40,7 +45,6 @@ export function unlockAudio() {
   if (unlocked) return;
   const c = ensureCtx();
   if (!c) return;
-  if (c.state === 'suspended') c.resume().catch(() => {});
   try {
     const buf = c.createBuffer(1, 1, 22050);
     const src = c.createBufferSource();
@@ -87,6 +91,7 @@ function loadBuffer(name) {
     })
     .catch((err) => {
       if (DEV) console.warn(`[audio] could not load "${name}" (${url}):`, err);
+      delete loading[name]; // let the next play try again
       return null;
     });
   return loading[name];
@@ -101,7 +106,7 @@ export function preloadSounds() {
 export function playSound(name, { volume = 1.0 } = {}) {
   if (!soundEnabled) return;
   if (!ctx) return; // no gesture yet → context not created, nothing to play
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {}); // iOS can suspend mid-session
+  wake(ctx); // iOS can suspend mid-session
   const start = (buffer) => {
     if (!buffer) return;
     try {

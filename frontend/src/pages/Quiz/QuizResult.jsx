@@ -213,7 +213,14 @@ export default function QuizResult({ roundId }) {
       // sees their new entry. The round itself is already in the "Runden" history regardless.
       try {
         await quizPersistRound(buildSessionlessRecord(roundId, results, round, setup, photoId));
-      } catch { /* auto-persist on mount already stored it */ }
+      } catch {
+        // Fine if the auto-persist on mount stored it; otherwise the round exists only here.
+        if (!persistedRef.current) {
+          setSaving(false);
+          setSaveError(true);
+          return;
+        }
+      }
       await submitLeaderboard();
       clearRound(roundId);
       navigate('/quiz/history?tab=board');
@@ -234,6 +241,7 @@ export default function QuizResult({ roundId }) {
       // otherwise surface a retry instead of failing silently.
       try {
         await quizRound(roundId);
+        await submitLeaderboard();
         clearRound(roundId);
         navigate(`/quiz/history?saved=${roundId}`);
       } catch {
@@ -340,7 +348,7 @@ export default function QuizResult({ roundId }) {
         <button
           type="button"
           onClick={save}
-          disabled={saving}
+          disabled={saving || photoBusy}
           className="mt-4 w-full py-4 rounded-2xl text-zinc-950 font-semibold text-lg tracking-wide flex items-center justify-center gap-2 active:scale-[0.985] transition-transform disabled:opacity-50"
           style={{ background: 'linear-gradient(135deg, #f5a623 0%, #ffaf3a 100%)' }}
         >

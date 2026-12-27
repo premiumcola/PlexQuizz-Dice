@@ -29,6 +29,7 @@ export default function ThemeEnrichmentPanel() {
   const [sampleErr, setSampleErr] = useState('');
   const [playing, setPlaying] = useState(false); // is the Hörprobe currently playing?
   const pollRef = useRef(null);
+  const aliveRef = useRef(true);
   const audioRef = useRef(null);
 
   const stopPolling = useCallback(() => {
@@ -45,11 +46,13 @@ export default function ThemeEnrichmentPanel() {
 
   const startPolling = useCallback(() => {
     stopPolling();
+    if (!aliveRef.current) return; // an action finished after the panel was left
     pollRef.current = setInterval(tick, POLL_MS);
   }, [stopPolling, tick]);
 
   useEffect(() => {
     let alive = true;
+    aliveRef.current = true;
     (async () => {
       try {
         const s = await getThemeStatus();
@@ -62,7 +65,7 @@ export default function ThemeEnrichmentPanel() {
         if (alive) setLoading(false);
       }
     })();
-    return () => { alive = false; stopPolling(); if (audioRef.current) audioRef.current.pause(); };
+    return () => { alive = false; aliveRef.current = false; stopPolling(); if (audioRef.current) audioRef.current.pause(); };
   }, [startPolling, stopPolling]);
 
   const runAction = async (fn) => {

@@ -246,7 +246,9 @@ export default function QuizConnect({ question, locked, onSubmit }) {
   // col 2, which no card may enter). Item rows span the column width and align their content to the
   // GUTTER edge, so every node sits on one vertical rail at the gutter boundary regardless of the
   // item's own width. The WHOLE row is the connection target; the node is its visible, draggable handle.
-  const Column = ({ ids, side }) => {
+  // A plain function, NOT a component: a component created per render would remount every card on each
+  // tap or drag move, which drops the pointer capture and leaves the drag line stuck.
+  const renderColumn = (ids, side) => {
     const inner = side === 'left' ? 'right' : 'left';
     return (
       <div className="min-w-0 h-full flex flex-col justify-center gap-2 sm:gap-3" style={{ gridColumn: side === 'left' ? 1 : 3 }}>
@@ -264,6 +266,7 @@ export default function QuizConnect({ question, locked, onSubmit }) {
               onPointerDown={(e) => onDown(id, e)}
               onPointerMove={onMove}
               onPointerUp={(e) => onUp(id, e)}
+              onPointerCancel={() => { dragRef.current = null; setDragPos(null); }}
               className={`relative w-full flex ${side === 'left' ? 'justify-end' : 'justify-start'} touch-none select-none cursor-pointer active:opacity-90`}
             >
               <ConnectItem
@@ -306,8 +309,8 @@ export default function QuizConnect({ question, locked, onSubmit }) {
         className="relative flex-1 min-h-0 w-full max-w-xl mx-auto grid items-stretch"
         style={{ gridTemplateColumns: GRID_COLS, gridTemplateRows: 'minmax(0,1fr)' }}
       >
-        <Column ids={left} side="left" />
-        <Column ids={right} side="right" />
+        {renderColumn(left, 'left')}
+        {renderColumn(right, 'right')}
         <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
           {connections.map(({ a, b }) => {
             const pa = nodePos[a];

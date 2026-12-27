@@ -44,6 +44,7 @@ export default function QuizConfig() {
   const [saved, setSaved] = useState(false);
   const [openTier, setOpenTier] = useState({ 1: true, 2: true, 3: true });
   const saveTimer = useRef(null);
+  const unsaved = useRef({}); // changes collected since the last save
 
   useEffect(() => {
     quizGetConfig().then((c) => { setCfg(c); setSoundEnabled(c?.sound_enabled); }).catch(() => {});
@@ -52,9 +53,12 @@ export default function QuizConfig() {
 
   const patch = (p) => {
     setCfg((c) => ({ ...c, ...p }));
+    unsaved.current = { ...unsaved.current, ...p };
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      quizSaveConfig(p)
+      const changes = unsaved.current;
+      unsaved.current = {};
+      quizSaveConfig(changes)
         .then(() => {
           setSaved(true);
           setTimeout(() => setSaved(false), 1500);

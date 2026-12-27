@@ -4,6 +4,8 @@ import { navigate } from '../../router';
 import { getThemeQuestion, getThemeEligible, getSeriesEligible } from '../../api';
 import { loadRound, saveResults } from './store';
 import { initAudio, preloadSounds, setSoundEnabled } from './audio';
+import { MODE_PROMPT } from './util';
+import { renderRedactedPlot } from './redact';
 import SoundQuestion from './SoundQuestion';
 import SeriesQuestion from './SeriesQuestion';
 
@@ -82,16 +84,23 @@ function NormalCard({ q, onResolved }) {
   };
 
   const stem = q.stem || {};
+  // These two modes ask for the title printed on the poster → blur it (and drop the title label)
+  // until the question is answered.
+  const blurStem = q.mode === 'cover_to_title' && !locked;
+  const blurOptions = q.mode === 'title_year_to_cover' && !locked;
   const imageOptions = (q.options || []).some((o) => o.kind === 'image');
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="shrink-0 mb-3">
+        <h2 className="text-lg font-semibold text-zinc-100 leading-tight mb-2">{MODE_PROMPT[q.mode] || 'Frage'}</h2>
         {stem.caption && <div className="text-xs uppercase tracking-wide text-zinc-500 mb-1">{stem.caption}</div>}
         {stem.kind === 'image' ? (
-          <img src={stem.content} alt="" className="max-h-[28vh] w-auto mx-auto rounded-2xl object-contain" />
+          <div className="w-fit mx-auto rounded-2xl overflow-hidden">
+            <img src={stem.content} alt="" className={`max-h-[28vh] w-auto object-contain ${blurStem ? 'blur-md' : ''}`} />
+          </div>
         ) : (
-          <div className="text-zinc-100 text-lg font-semibold leading-snug">{stem.content}</div>
+          <div className="text-zinc-100 text-lg font-semibold leading-snug">{renderRedactedPlot(stem.content || '')}</div>
         )}
       </div>
       <div className={`flex-1 min-h-0 grid gap-2 ${imageOptions ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2'} content-start overflow-y-auto`}>
@@ -111,8 +120,8 @@ function NormalCard({ q, onResolved }) {
             >
               {o.kind === 'image' ? (
                 <>
-                  {o.content && <img src={o.content} alt="" className="absolute inset-0 w-full h-full object-cover" />}
-                  {o.label && <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/90 to-transparent px-2 py-1 text-xs text-white truncate">{o.label}</span>}
+                  {o.content && <img src={o.content} alt="" className={`absolute inset-0 w-full h-full object-cover ${blurOptions ? 'blur-[7px]' : ''}`} />}
+                  {o.label && !blurOptions && <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/90 to-transparent px-2 py-1 text-xs text-white truncate">{o.label}</span>}
                 </>
               ) : (
                 <span className="font-medium">{o.content}</span>
@@ -147,6 +156,7 @@ export default function SoundPlay({ roundId }) {
   const [current, setCurrent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0); // bumps to reload the current question after an error
   const [correct, setCorrect] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -197,6 +207,7 @@ export default function SoundPlay({ roundId }) {
   useEffect(() => {
     if (!plan || step >= plan.length) return undefined;
     let alive = true;
+    setCurrent(null); // a failed load must show its error, not the previous question again
     setLoading(true);
     setError('');
     const type = plan[step];
@@ -221,7 +232,7 @@ export default function SoundPlay({ roundId }) {
       }
     })();
     return () => { alive = false; };
-  }, [step, plan, normalQs, difficulty, filters]);
+  }, [step, attempt, plan, normalQs, difficulty, filters]);
 
   // Each question component reports its own mode in `info`, so the recorded result never depends on
   // render timing (no stale-ref race when an async reveal advances the step).
@@ -264,7 +275,7 @@ export default function SoundPlay({ roundId }) {
       answers,
       solutions,
     });
-    navigate(`/quiz/result/${roundId}`);
+    navigate(`/quiz/result/${roundId}`, { replace: true }); // "back" must not start the round over
   }, [roundId, mode]);
 
   // Natural end: every planned question resolved → straight to the shared result overview.
@@ -333,7 +344,7 @@ export default function SoundPlay({ roundId }) {
             {error ? (
               <div className="text-center">
                 <p className="text-rose-300 mb-3">{error}</p>
-                <button type="button" onClick={() => navigate('/quiz')} className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-200">Zurück</button>
+                <button type="button" onClick={() => setAttempt((n) => n + 1)} className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-200">Erneut versuchen</button>
               </div>
             ) : <Loader2 className="w-6 h-6 animate-spin" />}
           </div>

@@ -67,9 +67,17 @@ export default function QuizSetup() {
 
   // Eligible counts reflect the active pre-filter — re-fetched whenever the criteria change.
   const criteriaKey = JSON.stringify(filters.criteria);
+  // Waits for a slider to rest, and ignores answers for criteria that are no longer set.
   useEffect(() => {
-    getThemeEligible(filters.criteria).then((d) => setThemeCount(d.count || 0)).catch(() => setThemeCount(0));
-    getSeriesEligible(filters.criteria).then((d) => setSeriesCount(d.count || 0)).catch(() => setSeriesCount(0));
+    let alive = true;
+    const t = setTimeout(() => {
+      const load = (request, set) => request(filters.criteria)
+        .then((d) => { if (alive) set(d.count || 0); })
+        .catch(() => { if (alive) set(0); });
+      load(getThemeEligible, setThemeCount);
+      load(getSeriesEligible, setSeriesCount);
+    }, 200);
+    return () => { alive = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [criteriaKey]);
 
@@ -105,8 +113,10 @@ export default function QuizSetup() {
 
   const onPhoto = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // picking the same file again must fire change
     if (!file) return;
     setPhotoPreview(URL.createObjectURL(file));
+    setPhotoId(null); // the previous photo no longer matches the preview
     setUploading(true);
     try {
       const resp = await quizUploadPhoto(file);
@@ -383,7 +393,7 @@ export default function QuizSetup() {
           <button
             type="button"
             onClick={start}
-            disabled={!name.trim() || starting || (mode === 'sound' && !soundStartable)}
+            disabled={!name.trim() || starting || uploading || (mode === 'sound' && !soundStartable)}
             className="w-full py-4 rounded-2xl text-zinc-950 font-semibold text-lg tracking-wide flex items-center justify-center gap-2 active:scale-[0.985] transition-transform disabled:opacity-40"
             style={{ background: 'linear-gradient(135deg, #f5a623 0%, #ffaf3a 100%)' }}
           >
