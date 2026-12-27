@@ -146,7 +146,8 @@ def _add_title(titles: Dict[Tuple[str, str], Dict[str, Any]], play: Dict[str, An
 
 
 def _ranked(titles: Dict[Tuple[str, str], Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
-    return sorted(titles.values(), key=lambda t: -t["minutes"])[:limit]
+    timed = (t for t in titles.values() if t["minutes"] > 0)
+    return sorted(timed, key=lambda t: -t["minutes"])[:limit]
 
 
 def _viewer_type(hours: List[float]) -> str:

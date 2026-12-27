@@ -22,6 +22,7 @@ def _slim(row: Dict[str, Any]) -> Dict[str, Any]:
         "type": "show" if show else "movie",
         "key": str(row.get("rating_key") or ""),
         "show_key": str(row.get("grandparent_rating_key") or "") if show else "",
+        "guid": "" if show else str(row.get("guid") or ""),
         "title": (row.get("grandparent_title") if show else row.get("title")) or row.get("full_title") or "",
         "season": _int(row.get("parent_media_index")),
         "episode": _int(row.get("media_index")),

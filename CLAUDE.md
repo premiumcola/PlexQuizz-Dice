@@ -20,7 +20,9 @@ account with access to the server; settings need the server owner. New
 endpoints that change configuration belong in `_ADMIN_ONLY` there.
 **Deleted wishes:** Seerr forgets them, so `stats/wishes.py` keeps every
 request it has seen in `/data/wishes.json`; an in-process thread syncs every
-30 minutes. API keys must never reach logs, errors or `/api/settings`.
+30 minutes. **Plays** come from Tautulli, completed by Plex's own watch history
+(`stats/plex_history.py`: duplicates matched, runtime as watched time, not for
+titles ticked off in bulk). API keys must never reach logs, errors or `/api/settings`.
 
 PWA-installable on iOS/Android home screen. Talks to Plex live via API.
 The repo, Docker container and `/data` layout keep the original
@@ -165,7 +167,7 @@ plexdice/
 │   ├── services.py               # singletons wired into routes
 │   ├── settings.py
 │   ├── access.py / plex_tv.py    # sessions + admin guard / plex.tv API
-│   ├── stats/                    # Tautulli + Seerr clients, viewing, wishes
+│   ├── stats/                    # Tautulli + Seerr + Plex history, viewing, wishes
 │   ├── plex_client.py
 │   ├── library_cache.py          # movie library cache
 │   ├── series_cache.py / series_scan.py / series_quiz.py

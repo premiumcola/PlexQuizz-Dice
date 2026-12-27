@@ -14,6 +14,7 @@ from services import DATA_DIR, settings_store
 from plex_client import _lan_link_base
 from stats.clients import Seerr, ServiceError, Tautulli, find
 from stats.history import History
+from stats.plex_history import PlexHistory
 from stats.viewing import compare, minutes_by_user, summarize
 from stats.wishes import Wishes
 
@@ -24,8 +25,15 @@ _USERS_TTL = 600
 _USAGE_DAYS = 30
 
 _history = History()
+_plex_history = PlexHistory()
 _wishes = Wishes(os.path.join(DATA_DIR, "wishes.json"))
 _users_cache: Dict[str, Any] = {"at": 0.0, "source": None, "users": []}
+
+
+def _plays(tautulli: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tautulli's plays completed with what only Plex noted down."""
+    return _plex_history.merged(tautulli, settings_store.get("plex"),
+                                settings_store.get("auth").get("admin_id"), _wishes.keys())
 
 
 def _config(name: str) -> Dict[str, Any]:
@@ -82,7 +90,7 @@ def users_by_usage() -> List[Dict[str, Any]]:
     """Everyone, most watched time in the last month first; equal times stay in name order."""
     people = users()
     try:
-        minutes = minutes_by_user(_history.rows(_config("tautulli")), _USAGE_DAYS)
+        minutes = minutes_by_user(_plays(_history.rows(_config("tautulli"))), _USAGE_DAYS)
     except ServiceError:
         return people  # without a history the names still have an order
     return sorted(people, key=lambda u: -minutes.get(u["id"], 0.0))
@@ -93,7 +101,7 @@ def _web_url(value: Optional[str]) -> str:
 
 
 def viewing(user: Optional[str], days: int) -> Dict[str, Any]:
-    plays = _history.rows(_config("tautulli"))
+    plays = _plays(_history.rows(_config("tautulli")))
     if user is None:
         return summarize(plays, days, machine_id(), users())
     result = summarize([p for p in plays if p["user"] == user], days, machine_id())
@@ -116,7 +124,7 @@ def wishes(user: Optional[str]) -> Dict[str, Any]:
     except ServiceError as exc:
         plays = []
         notice = f"{exc} – ohne Seh-Status"
-    items = _wishes.items(plays, user, machine_id())
+    items = _wishes.items(_plays(plays), user, machine_id(), _plex_history.titles())
     if user is None:
         people = {u["id"]: u for u in users()}
         for item in items:

@@ -196,12 +196,19 @@ class Wishes:
     def known(self) -> bool:
         return bool(self._requests)
 
-    def items(self, plays: List[Dict[str, Any]], user: Optional[str], machine_id: Optional[str]) -> List[Dict[str, Any]]:
-        """Wishes of ``user`` (None = everyone), each with its state and link target."""
+    def keys(self) -> List[str]:
+        """Plex keys of every wished title that is in the library."""
+        with self._lock:
+            return [k for r in self._requests.values() if r["available"] for k in r["keys"]]
+
+    def items(self, plays: List[Dict[str, Any]], user: Optional[str], machine_id: Optional[str],
+              plex_titles: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Wishes of ``user`` (None = everyone), each with its state and link target.
+        ``plex_titles`` holds what Plex calls a title, see ``PlexHistory.titles``."""
         with self._lock:
             records = [(i, dict(r)) for i, r in self._requests.items() if user in (None, r["user"])]
             titles = dict(self._titles)
-        seen = _Seen(plays)
+        seen = _Seen(plays, plex_titles)
         out = []
         for ident, record in _merged(records):
             title = titles.get(f"{record['type']}-{record['tmdb']}")
@@ -236,20 +243,27 @@ def _merged(records: List[Tuple[str, Dict[str, Any]]]) -> List[Tuple[str, Dict[s
 
 
 class _Seen:
-    """Lookup of plays per user, by Plex key and, because keys change on re-adding, by title."""
+    """Lookup of plays per user, by Plex key and, because keys change on re-adding, by Plex's
+    global id and by title. Plex and Seerr may name the same film differently, so both count."""
 
-    def __init__(self, plays: List[Dict[str, Any]]) -> None:
+    def __init__(self, plays: List[Dict[str, Any]], plex_titles: Dict[str, Dict[str, Any]]) -> None:
+        self._plex_titles = plex_titles
         self._index: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
         for play in plays:
-            for ref in (play["show_key"] or play["key"], f"title:{play['title'].casefold()}"):
+            refs = [play["show_key"] or play["key"], f"title:{play['title'].casefold()}"]
+            if play["guid"].startswith("plex://"):  # others, like local://, are not unique
+                refs.append(play["guid"])
+            for ref in refs:
                 self._index.setdefault((play["user"], play["type"], ref), []).append(play)
 
     def of(self, record: Dict[str, Any], title: Dict[str, Any]) -> List[Dict[str, Any]]:
         def find(ref: str) -> List[Dict[str, Any]]:
             return self._index.get((record["user"], record["type"], ref), [])
 
-        found = [p for key in record["keys"] for p in find(key)]
-        for name in {title["title"].casefold(), title["original"].casefold()} - {""}:
+        known = [self._plex_titles[key] for key in record["keys"] if key in self._plex_titles]
+        found = [p for ref in (*record["keys"], *(k["guid"] for k in known if k["guid"])) for p in find(ref)]
+        names = (title["title"], title["original"], *(n for k in known for n in k["names"]))
+        for name in {n.casefold() for n in names} - {""}:
             for play in find(f"title:{name}"):
                 # Same-named films differ by year; an episode's year says nothing about its series.
                 same_year = not play["year"] or not title["year"] or abs(play["year"] - title["year"]) <= 1
