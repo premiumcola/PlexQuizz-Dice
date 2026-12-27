@@ -5,6 +5,7 @@ import { getThemeQuestion, getThemeEligible, getSeriesEligible } from '../../api
 import { loadRound, saveResults } from './store';
 import { initAudio, preloadSounds, setSoundEnabled } from './audio';
 import { MODE_PROMPT } from './util';
+import QuizNotice from './QuizNotice';
 import { renderRedactedPlot } from './redact';
 import SoundQuestion from './SoundQuestion';
 import SeriesQuestion from './SeriesQuestion';
@@ -284,12 +285,7 @@ export default function SoundPlay({ roundId }) {
   }, [plan, step, finish]);
 
   if (!round) {
-    return (
-      <div className="h-[100dvh] bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-zinc-400">Runde nicht gefunden.</p>
-        <button type="button" onClick={() => navigate('/quiz')} className="px-5 py-3 rounded-xl bg-amber-400 text-zinc-950 font-semibold">Zurück zum Quiz</button>
-      </div>
-    );
+    return <QuizNotice playing text="Runde nicht gefunden." action="Zurück zum Quiz" />;
   }
 
   if (building || !plan) {
@@ -306,12 +302,7 @@ export default function SoundPlay({ roundId }) {
   }
 
   if (plan.length === 0) {
-    return (
-      <div className="h-[100dvh] bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-zinc-400">Keine Fragen für diese Runde verfügbar.</p>
-        <button type="button" onClick={() => navigate('/quiz/setup')} className="px-5 py-3 rounded-xl bg-amber-400 text-zinc-950 font-semibold">Zurück zur Auswahl</button>
-      </div>
-    );
+    return <QuizNotice playing text="Keine Fragen für diese Runde verfügbar." action="Zurück zur Auswahl" to="/quiz/setup" />;
   }
 
   if (step >= plan.length) {

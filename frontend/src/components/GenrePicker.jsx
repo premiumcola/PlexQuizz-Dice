@@ -33,7 +33,7 @@ function GenreChip({ genre, single, activeId, overId, connectMode, onTap, onRemo
   const isOver = overId === genre && activeId && activeId !== genre;
   const isSource = connectMode === genre;
   const eligible = connectMode && !isSource; // a valid merge target in connect mode
-  const dimmed = (activeId && !isActive && !isOver) || (connectMode && false);
+  const dimmed = activeId && !isActive && !isOver;
 
   let ring = '';
   if (isOver || eligible) ring = 'ring-2 ring-amber-200';

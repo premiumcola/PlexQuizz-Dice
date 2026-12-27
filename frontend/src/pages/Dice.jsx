@@ -7,7 +7,7 @@ import {
 import { getLibrary, movieInfo, getSettings, saveSettings } from '../api';
 import FilterFunnel from '../components/FilterFunnel';
 import MovieFilterPanel from '../components/MovieFilterPanel';
-import { buildFilterStages, formatRuntime, RUNTIME_MIN_BOUND, RUNTIME_MAX_BOUND } from '../components/movieFilters';
+import { useMovieFilters, formatRuntime, RUNTIME_MIN_BOUND, RUNTIME_MAX_BOUND } from '../components/movieFilters';
 import AppHeader from '../components/AppHeader';
 import DieIcon from '../components/DieIcon';
 import Fireworks from '../components/Fireworks';
@@ -58,16 +58,13 @@ export default function Dice({ onNeedSettings }) {
   const [loadError, setLoadError] = useState('');
 
   const [showFilters, setShowFilters] = useState(false);
-  const [genreGroups, setGenreGroups] = useState([]); // string[][]: inner = AND, outer = OR
-  const [yearMin, setYearMin] = useState(null);
-  const [yearMax, setYearMax] = useState(null);
-  const [runtimeMin, setRuntimeMin] = useState(RUNTIME_MIN_BOUND);
-  const [runtimeMax, setRuntimeMax] = useState(RUNTIME_MAX_BOUND);
-  const [fskMin, setFskMin] = useState(0);
-  const [fskMax, setFskMax] = useState(16);
-  const [ratingMin, setRatingMin] = useState(6.0);
-  const [ratingMax, setRatingMax] = useState(10.0);
-  const [watched, setWatched] = useState('all'); // 'all' | 'unseen' | 'seen'
+  const filters = useMovieFilters(movies);
+  const {
+    genreGroups, setGenreGroups, yearMin, setYearMin, yearMax, setYearMax, yearBounds,
+    runtimeMin, setRuntimeMin, runtimeMax, setRuntimeMax, fskMin, setFskMin, fskMax, setFskMax,
+    ratingMin, setRatingMin, ratingMax, setRatingMax, watched, setWatched,
+    activeStages, activeFilterCount, filtered,
+  } = filters;
   const [settingsLoaded, setSettingsLoaded] = useState(false);
 
   const [picked, setPicked] = useState(null);
@@ -89,20 +86,6 @@ export default function Dice({ onNeedSettings }) {
   const [aiLoading, setAiLoading] = useState(false);
   const [loadingVerb, setLoadingVerb] = useState('zusammengetragen');
   const [factView, setFactView] = useState([]);
-
-  // Library bounds derived from the fetched movies.
-  const yearBounds = useMemo(() => {
-    const years = movies.map((m) => m.y).filter(Boolean);
-    return {
-      min: years.length ? Math.min(...years) : 1950,
-      max: years.length ? Math.max(...years) : new Date().getFullYear(),
-    };
-  }, [movies]);
-
-  const allGenres = useMemo(
-    () => [...new Set(movies.flatMap((m) => m.g || []))].sort(),
-    [movies],
-  );
 
   // Drop the info block and disown any request still running for the previous film.
   const infoReq = useRef(0);
@@ -153,14 +136,6 @@ export default function Dice({ onNeedSettings }) {
       }
     })();
   }, [onNeedSettings]);
-
-  // Once movies + prefs are ready, snap any unset year range to the library bounds. A failed or
-  // empty load has no real bounds, so it must not touch the saved range.
-  useEffect(() => {
-    if (movies.length === 0 || !prefsLoaded) return;
-    setYearMin((prev) => (prev == null ? yearBounds.min : Math.max(yearBounds.min, prev)));
-    setYearMax((prev) => (prev == null ? yearBounds.max : Math.min(yearBounds.max, prev)));
-  }, [movies.length, prefsLoaded, yearBounds.min, yearBounds.max]);
 
   // Persist preferences whenever they change (after initial load). A year handle resting on the
   // library bound is stored as null (= open), so films added later outside today's bounds count.
@@ -237,27 +212,8 @@ export default function Dice({ onNeedSettings }) {
     return () => clearTimeout(t);
   }, [picked, rollSeq]);
 
-  const effYearMin = yearMin ?? yearBounds.min;
-  const effYearMax = yearMax ?? yearBounds.max;
-
-  // One pipeline of ACTIVE filters, shared by the funnel (per-stage counts) and the
-  // final list — so the funnel's last count always equals filtered.length, and an
-  // empty pipeline means the full, unfiltered library.
-  const activeStages = useMemo(
-    () => buildFilterStages(
-      { genreGroups, yearMin, yearMax, runtimeMin, runtimeMax, fskMin, fskMax, ratingMin, ratingMax, watched },
-      yearBounds,
-    ),
-    [genreGroups, yearMin, yearMax, runtimeMin, runtimeMax, fskMin, fskMax, ratingMin, ratingMax, watched, yearBounds],
-  );
-
-  const filtered = useMemo(() => {
-    let pool = movies;
-    for (const stage of activeStages) pool = pool.filter(stage.pred);
-    return pool;
-  }, [movies, activeStages]);
-
-  // Step-by-step counts driving the funnel visualization.
+  // Step-by-step counts driving the funnel visualization. The hook filters with the same stages, so
+  // the last count always equals filtered.length.
   const funnelStages = useMemo(() => {
     let pool = movies;
     return activeStages.map(({ pred, ...meta }) => {
@@ -354,21 +310,6 @@ export default function Dice({ onNeedSettings }) {
     const spare = (aiInfo?.facts || []).find((f) => !shown.has(f.category));
     if (spare) setFactView((view) => view.map((f, i) => (i === slot ? spare : f)));
   };
-
-  const resetFilters = () => {
-    setGenreGroups([]);
-    setYearMin(yearBounds.min);
-    setYearMax(yearBounds.max);
-    setRuntimeMin(RUNTIME_MIN_BOUND);
-    setRuntimeMax(RUNTIME_MAX_BOUND);
-    setFskMin(0);
-    setFskMax(16);
-    setRatingMin(6.0);
-    setRatingMax(10.0);
-    setWatched('all');
-  };
-
-  const activeFilterCount = activeStages.length;
 
   // Open the drawer scrolled to a stage's section, with a brief highlight pulse.
   const openStage = (target) => {
@@ -547,20 +488,7 @@ export default function Dice({ onNeedSettings }) {
               funnel chart and trapped the scroll inside itself, hiding its last controls. */}
           {showFilters && (
             <div className="mb-4 p-4 rounded-2xl bg-zinc-900/60 ring-1 ring-zinc-800">
-              <MovieFilterPanel
-                movies={movies}
-                genreGroups={genreGroups} setGenreGroups={setGenreGroups} allGenres={allGenres}
-                watched={watched} setWatched={setWatched}
-                yearBounds={yearBounds} effYearMin={effYearMin} effYearMax={effYearMax}
-                setYearMin={setYearMin} setYearMax={setYearMax}
-                runtimeMin={runtimeMin} runtimeMax={runtimeMax}
-                setRuntimeMin={setRuntimeMin} setRuntimeMax={setRuntimeMax}
-                RUNTIME_MIN_BOUND={RUNTIME_MIN_BOUND} RUNTIME_MAX_BOUND={RUNTIME_MAX_BOUND}
-                fskMin={fskMin} fskMax={fskMax} setFskMin={setFskMin} setFskMax={setFskMax}
-                ratingMin={ratingMin} ratingMax={ratingMax} setRatingMin={setRatingMin} setRatingMax={setRatingMax}
-                onReset={resetFilters}
-                highlightSection={highlightSection}
-              />
+              <MovieFilterPanel movies={movies} filters={filters} highlightSection={highlightSection} />
             </div>
           )}
 

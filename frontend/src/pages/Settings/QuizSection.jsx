@@ -1,25 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Check, Volume2, Loader2, Lock } from 'lucide-react';
-import { quizGetConfig, quizSaveConfig, getLibraryStatus } from '../api';
-import { playMenacePreview, setSoundEnabled } from '../pages/Quiz/audio';
-
-const DIFFS = [
-  { v: 'easy', label: '🟢 Leicht' },
-  { v: 'medium', label: '🟡 Mittel' },
-  { v: 'hard', label: '🔴 Schwer' },
-  { v: 'mixed', label: '🎲 Mixed' },
-];
-const SIZES = [20, 50, 100];
-const TIER_NAMES = { 1: 'Leicht', 2: 'Mittel', 3: 'Schwer' };
-
-function Toggle({ checked, onChange }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} aria-pressed={checked}
-      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${checked ? 'bg-amber-400' : 'bg-zinc-700'}`}>
-      <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white transition-transform ${checked ? 'translate-x-5' : ''}`} />
-    </button>
-  );
-}
+import { quizGetConfig, quizSaveConfig, getLibraryStatus } from '../../api';
+import { playMenacePreview, setSoundEnabled } from '../Quiz/audio';
+import { DIFFS, SIZES, TIER_LABEL } from '../Quiz/util';
+import Toggle from '../../components/Toggle';
 
 function Segmented({ value, options, onChange }) {
   return (
@@ -38,7 +22,11 @@ function Segmented({ value, options, onChange }) {
   );
 }
 
-export default function QuizConfig() {
+function Heading({ children }) {
+  return <div className="text-[11px] uppercase tracking-widest text-zinc-500 mb-3 mt-6 first:mt-0">{children}</div>;
+}
+
+export default function QuizSection() {
   const [cfg, setCfg] = useState(null);
   const [status, setStatus] = useState(null);
   const [saved, setSaved] = useState(false);
@@ -90,10 +78,6 @@ export default function QuizConfig() {
     patch({ enabled_modes: [...next] });
   };
 
-  const Heading = ({ children }) => (
-    <div className="text-[11px] uppercase tracking-widest text-zinc-500 mb-3 mt-6 first:mt-0">{children}</div>
-  );
-
   return (
     <section className="relative max-w-2xl">
       <Heading>Standard-Einstellungen</Heading>
@@ -141,7 +125,7 @@ export default function QuizConfig() {
                 <button type="button" onClick={() => setOpenTier((o) => ({ ...o, [tier]: !o[tier] }))}
                   className="flex items-center gap-2 flex-1 text-left">
                   {openTier[tier] ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
-                  <span className="text-sm font-semibold text-zinc-100">Tier {tier} · {TIER_NAMES[tier]}</span>
+                  <span className="text-sm font-semibold text-zinc-100">Tier {tier} · {TIER_LABEL[tier]}</span>
                   {locked && <Lock className="w-3.5 h-3.5 text-zinc-500" />}
                 </button>
                 {!locked && <Toggle checked={allOn} onChange={(v) => toggleTier(tier, v)} />}

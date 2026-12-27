@@ -45,13 +45,7 @@ function adaptMovie(m) {
 
 export async function getLibrary() {
   const data = await fetch('/api/library').then(unwrap);
-  return {
-    movies: (data.movies || []).map(adaptMovie),
-    refreshedAt: data.refreshed_at || null,
-    castEnriched: Boolean(data.cast_enriched),
-    castProgress: data.cast_progress || { done: 0, total: 0 },
-    schemaVersion: data.schema_version || 1,
-  };
+  return { movies: (data.movies || []).map(adaptMovie) };
 }
 
 export function refreshLibrary() {
@@ -160,12 +154,6 @@ export function quizSubmitScore(body) {
 }
 export function quizPlayers() {
   return fetch('/api/quiz/players').then(unwrap);
-}
-export function quizAddPlayer(name) {
-  return postJson('/api/quiz/players', { name });
-}
-export function quizMovieStats(movieKey) {
-  return fetch(`/api/quiz/movie/${movieKey}/stats`).then(unwrap);
 }
 export function quizUploadPhoto(file) {
   const fd = new FormData();

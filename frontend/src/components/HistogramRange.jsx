@@ -27,7 +27,6 @@ export function HistogramRange({
   bucketCount = 24,
   formatValue,
   step = 1,
-  accent = ACCENT,
 }) {
   const { buckets, maxCount } = useBuckets(data, min, max, bucketCount);
   const range = max - min;
@@ -48,7 +47,7 @@ export function HistogramRange({
               className="flex-1 rounded-t-sm transition-colors duration-150"
               style={{
                 height: `${Math.max(3, height)}%`,
-                background: active ? accent : 'rgba(82,82,91,0.55)',
+                background: active ? ACCENT : 'rgba(82,82,91,0.55)',
                 opacity: active ? 0.85 : 1,
               }}
             />
@@ -63,7 +62,7 @@ export function HistogramRange({
           style={{
             left: `calc(10px + ${minPct}% - ${minPct * 0.2}px)`,
             right: `calc(10px + ${100 - maxPct}% - ${(100 - maxPct) * 0.2}px)`,
-            background: accent,
+            background: ACCENT,
           }}
         />
         <input

@@ -3,25 +3,18 @@ import { X, Camera, Play, Loader2, AlertCircle, Clapperboard, Music2, Tv, Shuffl
 import { navigate } from '../../router';
 import { quizNewRound, quizUploadPhoto, quizGetConfig, quizPlayers, getThemeEligible, getSeriesEligible, getLibrary } from '../../api';
 import { saveRound } from './store';
+import { DIFFS, SIZES } from './util';
 import { initAudio } from './audio';
 import AppHeader from '../../components/AppHeader';
 import MovieFilterPanel from '../../components/MovieFilterPanel';
-import { useMovieFilters, RUNTIME_MIN_BOUND, RUNTIME_MAX_BOUND } from '../../components/movieFilters';
+import { useMovieFilters } from '../../components/movieFilters';
 
-const SIZES = [20, 50, 100];
 const MIN_POOL = 8; // Sound / Series / Mixed need at least this many eligible items
 const MODES = [
-  { v: 'normal', label: 'Nur normale Fragen', sub: 'Bild- und Wissensfragen', Icon: Clapperboard, need: 'none' },
-  { v: 'sound', label: 'Sound', sub: 'Titel an der Melodie erraten', Icon: Music2, need: 'either' },
-  { v: 'mixed', label: 'Mixed', sub: 'Normale Fragen + Sound + Serien', Icon: Shuffle, need: 'either' },
+  { v: 'normal', label: 'Nur normale Fragen', sub: 'Bild- und Wissensfragen', Icon: Clapperboard, needsSound: false },
+  { v: 'sound', label: 'Sound', sub: 'Titel an der Melodie erraten', Icon: Music2, needsSound: true },
+  { v: 'mixed', label: 'Mixed', sub: 'Normale Fragen + Sound + Serien', Icon: Shuffle, needsSound: true },
 ];
-const DIFFS = [
-  { v: 'easy', label: '🟢 Leicht' },
-  { v: 'medium', label: '🟡 Mittel' },
-  { v: 'hard', label: '🔴 Schwer' },
-  { v: 'mixed', label: '🎲 Mixed' },
-];
-
 // Fun German round names, pre-filled so the player never has to type one (still editable).
 const ROUND_NAMES = [
   'Filmabend', 'Kinorunde', 'Popcorn-Session', 'Couch-Kino', 'Leinwand-Nacht',
@@ -92,13 +85,6 @@ export default function QuizSetup() {
   const soundStartable = effFilme || effSerien;
   const toggleFilme = () => { if (!themesReady || (soundFilme && !effSerien)) return; setSoundFilme((v) => !v); };
   const toggleSerien = () => { if (!seriesReady || (soundSerien && !effFilme)) return; setSoundSerien((v) => !v); };
-  const isReady = (need) => {
-    if (need === 'themes') return themesReady;
-    if (need === 'series') return seriesReady;
-    if (need === 'either') return themesReady || seriesReady;
-    return true;
-  };
-
   // Saved roster names not yet added, filtered case-insensitively by the current input.
   const playerSuggestions = roster.filter(
     (p) => !players.includes(p) && p.toLowerCase().includes(playerInput.trim().toLowerCase()),
@@ -201,19 +187,7 @@ export default function QuizSetup() {
               </button>
               {showFilters && (
                 <div className="mt-2 p-4 rounded-2xl bg-zinc-900/60 ring-1 ring-zinc-800">
-                  <MovieFilterPanel
-                    movies={movies}
-                    genreGroups={filters.genreGroups} setGenreGroups={filters.setGenreGroups} allGenres={filters.allGenres}
-                    watched={filters.watched} setWatched={filters.setWatched}
-                    yearBounds={filters.yearBounds} effYearMin={filters.effYearMin} effYearMax={filters.effYearMax}
-                    setYearMin={filters.setYearMin} setYearMax={filters.setYearMax}
-                    runtimeMin={filters.runtimeMin} runtimeMax={filters.runtimeMax}
-                    setRuntimeMin={filters.setRuntimeMin} setRuntimeMax={filters.setRuntimeMax}
-                    RUNTIME_MIN_BOUND={RUNTIME_MIN_BOUND} RUNTIME_MAX_BOUND={RUNTIME_MAX_BOUND}
-                    fskMin={filters.fskMin} fskMax={filters.fskMax} setFskMin={filters.setFskMin} setFskMax={filters.setFskMax}
-                    ratingMin={filters.ratingMin} ratingMax={filters.ratingMax} setRatingMin={filters.setRatingMin} setRatingMax={filters.setRatingMax}
-                    onReset={filters.reset}
-                  />
+                  <MovieFilterPanel movies={movies} filters={filters} />
                 </div>
               )}
             </div>
@@ -222,8 +196,8 @@ export default function QuizSetup() {
           <div>
             <label className="text-sm font-medium text-zinc-200 uppercase tracking-wide mb-2 block">Modus</label>
             <div className="grid grid-cols-2 gap-2">
-              {MODES.map(({ v, label, sub, Icon, need }) => {
-                const disabled = !isReady(need);
+              {MODES.map(({ v, label, sub, Icon, needsSound }) => {
+                const disabled = needsSound && !themesReady && !seriesReady;
                 const active = mode === v;
                 return (
                   <button
