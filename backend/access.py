@@ -110,6 +110,7 @@ def init_app(app: Flask) -> None:
         SESSION_COOKIE_NAME="plexdice_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        PERMANENT_SESSION_LIFETIME=timedelta(days=90),
+        # Rolling: Flask renews the cookie with every request, so only 30 idle days end a login.
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     )
     app.before_request(_guard)
