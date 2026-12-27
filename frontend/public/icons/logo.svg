@@ -1,29 +1,17 @@
 <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f5a623"/>
-      <stop offset="1" stop-color="#e08e15"/>
-    </linearGradient>
-    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#c97a10"/>
-      <stop offset="1" stop-color="#8a5208"/>
-    </linearGradient>
-    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#b46c0c"/>
-      <stop offset="1" stop-color="#704206"/>
-    </linearGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffbe4d"/><stop offset="1" stop-color="#f5a623"/></linearGradient>
+    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e08e15"/><stop offset="1" stop-color="#b26b0b"/></linearGradient>
+    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c97a10"/><stop offset="1" stop-color="#8f5609"/></linearGradient>
   </defs>
-  <path d="M 100 30 L 170 70 L 100 110 L 30 70 Z" fill="url(#t)"
-        stroke="#000" stroke-width="2"/>
-  <path d="M 30 70 L 100 110 L 100 180 L 30 140 Z" fill="url(#l)"
-        stroke="#000" stroke-width="2"/>
-  <path d="M 170 70 L 100 110 L 100 180 L 170 140 Z" fill="url(#r)"
-        stroke="#000" stroke-width="2"/>
-  <path d="M 88 55 L 100 75 L 88 95 L 96 95 L 108 75 L 96 55 Z"
-        fill="#0a0a0a" opacity="0.85"/>
-  <circle cx="50" cy="100" r="4" fill="#0a0a0a" opacity="0.7"/>
-  <circle cx="65" cy="120" r="4" fill="#0a0a0a" opacity="0.7"/>
-  <circle cx="80" cy="140" r="4" fill="#0a0a0a" opacity="0.7"/>
-  <circle cx="125" cy="105" r="4" fill="#0a0a0a" opacity="0.7"/>
-  <circle cx="155" cy="135" r="4" fill="#0a0a0a" opacity="0.7"/>
+  <g stroke-width="9" stroke-linejoin="round">
+    <path d="M100 37L158 70L100 103L42 70Z" fill="url(#t)" stroke="url(#t)"/>
+    <path d="M36 80L94 113L94 170L36 137Z" fill="url(#l)" stroke="url(#l)"/>
+    <path d="M164 80L106 113L106 170L164 137Z" fill="url(#r)" stroke="url(#r)"/>
+  </g>
+  <g fill="#09090b" stroke="#09090b">
+    <g transform="matrix(70 0 0 40 100 70)" stroke="none"><path d="M-0.222 -0.37L0.015 0L-0.222 0.37L-0.015 0.37L0.222 0L-0.015 -0.37Z"/><circle cx="-0.6" cy="0" r="0.115"/><circle cx="0.6" cy="0" r="0.115"/></g>
+    <g transform="matrix(70 40 0 70 30 70)" stroke="none"><rect x="0.14" y="0.56" width="0.2" height="0.3" rx="0.035"/><rect x="0.4" y="0.36" width="0.2" height="0.5" rx="0.035"/><rect x="0.66" y="0.16" width="0.2" height="0.7" rx="0.035"/></g>
+    <g transform="matrix(70 -40 0 70 100 110)"><path d="M0.31 0.37A0.19 0.19 0 0 1 0.69 0.37C0.69 0.51 0.5 0.49 0.5 0.63" fill="none" stroke-width="0.15" stroke-linecap="round"/><circle cx="0.5" cy="0.83" r="0.093" stroke="none"/></g>
+  </g>
 </svg>
