@@ -12,6 +12,12 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("settings", __name__, url_prefix="/api")
 
 
+@bp.errorhandler(OSError)
+def _not_saved(exc: OSError):
+    logger.error("Settings not saved: %s", exc)
+    return jsonify({"error": "Speichern fehlgeschlagen – /data ist nicht beschreibbar"}), 500
+
+
 @bp.get("/settings")
 def get_settings():
     return jsonify(settings_store.redacted() if can_manage() else settings_store.public())

@@ -1,6 +1,8 @@
 """Personal sign-in with a Plex account. Never changes the server's own Plex connection."""
 from __future__ import annotations
 
+from typing import Optional
+
 import requests
 from flask import Blueprint, jsonify, session
 
@@ -13,7 +15,20 @@ bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 @bp.get("/me")
 def me():
+    session.modified = bool(session)  # restarts the 90 days
     return jsonify({"user": current_user(), "setup": in_setup()})
+
+
+def _connected_account() -> Optional[str]:
+    """Id of the admin; for installations from before the login, the account Plex is connected with."""
+    admin_id = settings_store.get("auth").get("admin_id")
+    if admin_id:
+        return admin_id
+    token = settings_store.get("plex").get("token")
+    try:
+        return plex_tv.fetch_user(token)["id"] if token else None
+    except requests.RequestException:
+        return None
 
 
 @bp.post("/pin")
@@ -37,14 +52,15 @@ def check_pin(pin_id: int):
         token = plex_tv.pin_token(pin_id)
         if not token:
             return jsonify({"user": None})
-        server = machine_id()
-        if not server:
-            return jsonify({"error": "Plex-Server gerade nicht erreichbar"}), 503
         user = plex_tv.fetch_user(token)
-        role = plex_tv.server_access(token, server)
+        server = machine_id()
+        role = plex_tv.server_access(token, server) if server else None
+        # The connected account may always sign in, or a wrong server address could never be fixed.
+        is_admin = role == "owner" or user["id"] == _connected_account()
     except requests.RequestException as exc:
         return plex_tv.error_response(exc)
-    is_admin = role == "owner" or user["id"] == settings_store.get("auth").get("admin_id")
+    if not server and not is_admin:
+        return jsonify({"error": "Plex-Server gerade nicht erreichbar"}), 503
     if not role and not is_admin:
         return jsonify({"error": "Kein Zugriff auf diesen Plex-Server"}), 403
     return jsonify({"user": sign_in(user, is_admin)})

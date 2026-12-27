@@ -11,7 +11,7 @@ from access import machine_id
 from services import DATA_DIR, settings_store
 from stats.clients import Seerr, ServiceError, Tautulli
 from stats.history import History
-from stats.viewing import summarize
+from stats.viewing import compare, summarize
 from stats.wishes import Wishes
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,9 @@ def viewing(user: Optional[str], days: int) -> Dict[str, Any]:
     plays = _history.rows(_config("tautulli"))
     if user is None:
         return summarize(plays, days, machine_id(), users())
-    return summarize([p for p in plays if p["user"] == user], days, machine_id())
+    result = summarize([p for p in plays if p["user"] == user], days, machine_id())
+    result["compare"] = compare(plays, user, days)
+    return result
 
 
 def wishes(user: Optional[str]) -> Dict[str, Any]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 import requests
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, session
 
 import plex_tv
 from access import current_user, in_setup, sign_in
@@ -18,14 +18,19 @@ bp = Blueprint("plex_auth", __name__, url_prefix="/api/plex/auth")
 def create_pin():
     """Request a fresh login PIN from plex.tv."""
     try:
-        return jsonify(plex_tv.create_pin())
+        pin = plex_tv.create_pin()
     except requests.RequestException as exc:
         return plex_tv.error_response(exc)
+    session["server_pin"] = pin["id"]
+    return jsonify(pin)
 
 
 @bp.get("/pin/<int:pin_id>")
 def check_pin(pin_id: int):
     """Poll a PIN; once claimed, persist the token + user and report success."""
+    # Otherwise a link to a PIN that somebody else approved would swap the server's account.
+    if session.get("server_pin") != pin_id:
+        return jsonify({"error": "Anmeldung abgelaufen – bitte erneut versuchen"}), 403
     try:
         token = plex_tv.pin_token(pin_id)
         if not token:

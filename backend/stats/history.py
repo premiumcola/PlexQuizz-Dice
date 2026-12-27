@@ -10,6 +10,7 @@ from stats.clients import Tautulli
 
 _TTL = 120
 _PAGE = 5000
+_FULL_RELOAD = 6 * 3600  # notices plays that were deleted in Tautulli
 
 
 def _slim(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -43,6 +44,7 @@ class History:
         self._source: Optional[tuple] = None
         self._rows: Dict[int, Dict[str, Any]] = {}
         self._loaded = 0.0
+        self._full = 0.0
 
     def rows(self, config: Dict[str, Any]) -> List[Dict[str, Any]]:
         """All film and episode plays of all users, oldest first."""
@@ -58,19 +60,27 @@ class History:
 
     def _fetch(self, client: Tautulli) -> None:
         filters = {}
-        if self._rows:
+        kept: Dict[int, Dict[str, Any]] = {}
+        full = not self._rows or time.monotonic() - self._full > _FULL_RELOAD
+        if not full:
             # Two days of overlap catch plays that were still running at the last fetch.
             newest = date.fromtimestamp(max(r["at"] for r in self._rows.values()))
             filters["after"] = (newest - timedelta(days=2)).isoformat()
+            # A day less than what is asked for, so no time zone difference can lose a play.
+            border = time.mktime((newest - timedelta(days=1)).timetuple())
+            kept = {i: r for i, r in self._rows.items() if r["at"] < border}
         fresh: Dict[int, Dict[str, Any]] = {}
         start = 0
         while True:
             page, total = client.history(start, _PAGE, **filters)
             for row in page:
-                if row.get("media_type") in ("movie", "episode") and row.get("row_id"):
+                # Live TV always counts as fully watched in Tautulli, even after ten seconds.
+                if row.get("media_type") in ("movie", "episode") and row.get("row_id") and not row.get("live"):
                     fresh[row["row_id"]] = _slim(row)
             start += _PAGE
             if not page or start >= total:
                 break
         # Only a complete load counts; a failure halfway leaves the previous state in place.
-        self._rows.update(fresh)
+        self._rows = {**kept, **fresh}
+        if full:
+            self._full = time.monotonic()

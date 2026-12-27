@@ -45,6 +45,28 @@ def _available_at(request: Dict[str, Any], media: Dict[str, Any]) -> Optional[fl
     return _epoch(request.get("updatedAt")) if request.get("status") == _COMPLETED else None
 
 
+def _arrived(request: Dict[str, Any], media: Dict[str, Any], status: Any, seasons: List[Dict[str, Any]]) -> bool:
+    """Is what was asked for in the library? The state of a whole series says nothing about one
+    season: it is "partial" as soon as any other season is there."""
+    if status == _AVAILABLE or (status == _PARTIAL and not seasons):
+        return True
+    if status != _PARTIAL:
+        return False
+    suffix = "4k" if request.get("is4k") else ""
+    wanted = {s["seasonNumber"] for s in seasons}
+    return (request.get("status") == _COMPLETED
+            or any(s.get("status") == _COMPLETED for s in seasons)
+            or any(s.get("seasonNumber") in wanted and s.get(f"status{suffix}") in (_PARTIAL, _AVAILABLE)
+                   for s in media.get("seasons") or []))
+
+
+def _superseded(old: Dict[str, Any], new: Dict[str, Any]) -> bool:
+    """A later wish for the same thing: the earlier one was fulfilled and its file deleted since."""
+    if old is new or new["created"] <= old["created"] or old.get("variant") != new.get("variant"):
+        return False
+    return old["type"] == "movie" or not new["seasons"] or bool(set(old["seasons"]) & set(new["seasons"]))
+
+
 def _record(request: Dict[str, Any], plex_ids: Dict[int, str]) -> Optional[Dict[str, Any]]:
     media = request.get("media") or {}
     requester = (request.get("requestedBy") or {}).get("id")
@@ -53,7 +75,8 @@ def _record(request: Dict[str, Any], plex_ids: Dict[int, str]) -> Optional[Dict[
     suffix = "4k" if request.get("is4k") else ""
     keys = [media.get(f"ratingKey{suffix}"), media.get("ratingKey"), *(media.get("plexRatingKeys") or [])]
     status = media.get(f"status{suffix}")
-    arrived = status in (_PARTIAL, _AVAILABLE)
+    seasons = [s for s in request.get("seasons") or [] if s.get("seasonNumber") is not None]
+    arrived = _arrived(request, media, status, seasons)
     return {
         "user": plex_ids[requester],
         "type": "show" if request.get("type") == "tv" else "movie",
@@ -63,7 +86,8 @@ def _record(request: Dict[str, Any], plex_ids: Dict[int, str]) -> Optional[Dict[
         "available_at": _available_at(request, media) if arrived else None,
         "gone": status == _DELETED or request.get("status") == _DECLINED,
         "keys": list(dict.fromkeys(str(k) for k in keys if k)),
-        "seasons": sorted(s["seasonNumber"] for s in request.get("seasons") or [] if s.get("seasonNumber") is not None),
+        "seasons": sorted(s["seasonNumber"] for s in seasons),
+        "variant": suffix,
     }
 
 
@@ -165,6 +189,7 @@ def _merged(records: List[Tuple[str, Dict[str, Any]]]) -> List[Tuple[str, Dict[s
     out = []
     for group in groups.values():
         alive = [g for g in group if not g[1].get("removed_at") and not g[1]["gone"]] or group
+        alive = [g for g in alive if not any(_superseded(g[1], other[1]) for other in alive)]
         alive.sort(key=lambda g: g[1]["created"])
         ident, merged = alive[0]
         for _, other in alive[1:]:

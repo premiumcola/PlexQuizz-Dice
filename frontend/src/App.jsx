@@ -126,7 +126,7 @@ export default function App() {
       </div>
     );
   } else if (tab === 'stats') page = <Stats />;
-  else if (tab === 'settings') page = <Settings onConnected={() => { setNeedSettings(false); refreshAuth(); }} section={settingsSection} setSection={setSettingsSection} />;
+  else if (tab === 'settings') page = <Settings onConnected={() => { setNeedSettings(false); refreshAuth().catch(() => {}); }} section={settingsSection} setSection={setSettingsSection} />;
   else if (tab === 'quiz') page = <QuizRouter pathname={pathname} />;
   else page = <Dice onNeedSettings={handleNeedSettings} />;
 

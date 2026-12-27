@@ -12,12 +12,19 @@ export default function PlexLoginButton({ onLogin }) {
   const [error, setError] = useState('');
   const timer = useRef(null);
   const attempt = useRef(0);
+  const popupRef = useRef(null);
 
   const stop = () => {
     attempt.current += 1;
     clearTimeout(timer.current);
   };
   useEffect(() => stop, []);
+
+  const cancel = () => {
+    stop();
+    try { popupRef.current?.close(); } catch { /* cross-origin */ }
+    setBusy(false);
+  };
 
   const start = async () => {
     stop();
@@ -29,11 +36,10 @@ export default function PlexLoginButton({ onLogin }) {
       setError('Bitte Popups für diese Seite erlauben');
       return;
     }
+    popupRef.current = popup;
     setBusy(true);
     const finish = (message = '') => {
-      stop();
-      try { popup.close(); } catch { /* cross-origin */ }
-      setBusy(false);
+      cancel();
       setError(message);
     };
     try {
@@ -78,6 +84,11 @@ export default function PlexLoginButton({ onLogin }) {
         {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <LogIn className="w-5 h-5" />}
         Mit Plex anmelden
       </button>
+      {busy && (
+        <button type="button" onClick={cancel} className="block mx-auto mt-2 min-h-[44px] px-4 text-sm font-semibold text-zinc-400 active:text-zinc-200">
+          Abbrechen
+        </button>
+      )}
       {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
     </div>
   );

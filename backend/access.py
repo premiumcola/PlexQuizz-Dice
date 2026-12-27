@@ -28,6 +28,7 @@ _ADMIN_ONLY = {
     ("POST", "/api/themes/retry-previews"),
     ("POST", "/api/series/rescan"),
     ("POST", "/api/library/refresh"),
+    ("POST", "/api/quiz/config"),
 }
 _ADMIN_PREFIXES = ("/api/plex/auth/", "/api/stats/test/")
 
@@ -110,7 +111,9 @@ def init_app(app: Flask) -> None:
         SESSION_COOKIE_NAME="plexdice_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        # Rolling: Flask renews the cookie with every request, so only 90 idle days end a login.
+        # Rolling, but renewed only by /api/auth/me (every app start): if each response carried the
+        # cookie, one still running at logout would sign the person in again.
+        SESSION_REFRESH_EACH_REQUEST=False,
         PERMANENT_SESSION_LIFETIME=timedelta(days=90),
     )
     app.before_request(_guard)

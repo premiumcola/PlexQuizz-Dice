@@ -36,27 +36,31 @@ function UserStrip({ users, value, onChange }) {
   );
 }
 
-function StatsBody({ user }) {
+function StatsBody({ user, onExpired }) {
   const [view, setView] = useState('wishes');
   const [days, setDays] = useState(30);
   const [users, setUsers] = useState([]);
   const [selected, setSelected] = useState(user.id);
   const [result, setResult] = useState({ key: null });
+  const [retry, setRetry] = useState(0);
   const key = `${view}-${selected}-${view === 'viewing' ? days : ''}`;
 
   useEffect(() => {
     if (user.is_admin) getStatsUsers().then((r) => setUsers(r.users)).catch(() => {});
   }, [user.is_admin]);
 
-  const load = useCallback(() => {
+  useEffect(() => {
     let alive = true;
     const request = view === 'wishes' ? getWishes(selected) : getViewing(selected, days);
     request
       .then((data) => { if (alive) setResult({ key, data }); })
-      .catch((e) => { if (alive) setResult({ key, error: e.message || 'Laden fehlgeschlagen' }); });
+      .catch((e) => {
+        if (!alive) return;
+        if (e.status === 401) onExpired();
+        else setResult({ key, error: e.message || 'Laden fehlgeschlagen' });
+      });
     return () => { alive = false; };
-  }, [view, selected, days, key]);
-  useEffect(() => load(), [load]);
+  }, [view, selected, days, key, retry, onExpired]);
 
   const ready = result.key === key;
   return (
@@ -69,17 +73,18 @@ function StatsBody({ user }) {
         <Card className="text-center py-10">
           <AlertCircle className="w-8 h-8 mx-auto text-amber-400" />
           <p className="mt-3 text-zinc-300">{result.error}</p>
-          <button type="button" onClick={() => { setResult({ key: null }); load(); }} className="mt-4 min-h-[44px] px-5 rounded-xl bg-amber-400 text-zinc-950 font-semibold">Nochmal</button>
+          <button type="button" onClick={() => { setResult({ key: null }); setRetry(retry + 1); }} className="mt-4 min-h-[44px] px-5 rounded-xl bg-amber-400 text-zinc-950 font-semibold">Nochmal</button>
         </Card>
       )}
       {ready && result.data && view === 'wishes' && <Wishes key={selected} data={result.data} showUser={selected === 'all'} />}
-      {ready && result.data && view === 'viewing' && <Viewing key={key} data={result.data} onSelectUser={setSelected} />}
+      {ready && result.data && view === 'viewing' && <Viewing key={key} data={result.data} person={selected === user.id ? 'Du' : users.find((u) => u.id === selected)?.name} onSelectUser={setSelected} />}
     </div>
   );
 }
 
 export default function Stats() {
   const { user, loading, setUser, logout } = useAuth();
+  const onExpired = useCallback(() => setUser(null), [setUser]);
   const right = user && (
     <button type="button" onClick={logout} aria-label="Abmelden" title={`${user.name} abmelden`} className="w-11 h-11 rounded-full bg-zinc-900 flex items-center justify-center text-zinc-400 active:text-zinc-100 lg:mr-0">
       <LogOut className="w-5 h-5" />
@@ -97,7 +102,7 @@ export default function Stats() {
           <PlexLoginButton onLogin={setUser} />
         </Card>
       )}
-      {!loading && user && <StatsBody key={user.id} user={user} />}
+      {!loading && user && <StatsBody key={user.id} user={user} onExpired={onExpired} />}
     </div>
   );
 }

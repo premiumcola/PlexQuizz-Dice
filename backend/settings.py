@@ -5,6 +5,7 @@ import copy
 import json
 import logging
 import os
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -91,7 +92,16 @@ class SettingsStore:
                 loaded = json.load(fh)
             self._data = _deep_merge(_default_settings(), loaded)
             self._mtime = mtime
-        except (OSError, json.JSONDecodeError) as exc:
+        except json.JSONDecodeError as exc:
+            # The next save would overwrite the file for good, so keep a copy to recover from.
+            backup = f"{self._path}.corrupt"
+            logger.error("Settings are unreadable (%s), keeping a copy at %s", exc, backup)
+            self._mtime = mtime
+            try:
+                shutil.copy2(self._path, backup)
+            except OSError as copy_exc:
+                logger.error("Could not back up settings: %s", copy_exc)
+        except OSError as exc:
             logger.warning("Could not read settings, keeping current: %s", exc)
 
     def all(self) -> Dict[str, Any]:
@@ -102,16 +112,21 @@ class SettingsStore:
     def get(self, section: str) -> Dict[str, Any]:
         return self.all().get(section, {})
 
-    def save(self) -> None:
-        if atomic_write_json(self._path, self._data, indent=2):
-            self._mtime = os.path.getmtime(self._path)
-            self._last_write_utc = datetime.now(timezone.utc).isoformat()
+    def save(self) -> bool:
+        """Write to disk; False when that failed and a restart would lose the change."""
+        if not atomic_write_json(self._path, self._data, indent=2):
+            return False
+        self._mtime = os.path.getmtime(self._path)
+        self._last_write_utc = datetime.now(timezone.utc).isoformat()
+        return True
 
     def update(self, patch: Dict[str, Any]) -> Dict[str, Any]:
         """Deep-merge a partial settings dict and persist it."""
         with self._lock:
             self._reload()
-            patch = copy.deepcopy(patch)
+            # A section can be changed but never replaced by something else, such as null.
+            patch = {k: copy.deepcopy(v) for k, v in patch.items()
+                     if isinstance(v, dict) or not isinstance(self._data.get(k), dict)}
             plex_patch = patch.get("plex")
             if isinstance(plex_patch, dict):
                 plex_patch.pop("tokenSet", None)
@@ -132,7 +147,8 @@ class SettingsStore:
                     elif not service.get("api_key"):
                         service.pop("api_key", None)
             _deep_merge(self._data, patch)
-            self.save()
+            if not self.save():
+                raise OSError("settings could not be written")
             return copy.deepcopy(self._data)
 
     def set_plex(self, **fields: Any) -> Dict[str, Any]:
@@ -145,12 +161,13 @@ class SettingsStore:
 
     def ensure_client_id(self) -> str:
         """Return a stable X-Plex-Client-Identifier, generating one on first use."""
-        client_id = self.get("plex").get("client_id")
-        if not client_id:
-            client_id = str(uuid.uuid4())
-            self.set_plex(client_id=client_id)
-            logger.info("Generated Plex client identifier")
-        return client_id
+        with self._lock:
+            client_id = self.get("plex").get("client_id")
+            if not client_id:
+                client_id = str(uuid.uuid4())
+                self.set_plex(client_id=client_id)
+                logger.info("Generated Plex client identifier")
+            return client_id
 
     def redacted(self) -> Dict[str, Any]:
         """Settings with the token stripped, plus a ``tokenSet`` flag for the UI."""

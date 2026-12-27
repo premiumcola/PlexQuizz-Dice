@@ -55,6 +55,8 @@ def error_response(exc: requests.RequestException) -> tuple[Dict[str, str], int]
         return {"error": "Zeitüberschreitung beim Plex-Login"}, 504
     if isinstance(exc, requests.exceptions.ConnectionError):
         return {"error": "plex.tv nicht erreichbar — DNS-Problem?"}, 502
+    if isinstance(exc, requests.exceptions.HTTPError) and exc.response is not None and exc.response.status_code == 404:
+        return {"error": "Anmeldung abgelaufen – bitte erneut versuchen"}, 410
     if isinstance(exc, requests.exceptions.HTTPError):
         return {"error": "plex.tv hat die Anfrage abgelehnt"}, 502
     return {"error": "Plex-Login fehlgeschlagen"}, 502
