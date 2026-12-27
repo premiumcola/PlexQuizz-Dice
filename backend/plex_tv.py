@@ -12,6 +12,9 @@ from services import settings_store
 logger = logging.getLogger(__name__)
 
 _BASE = "https://plex.tv/api/v2"
+# The name plex.tv knows this app by. The sign-in page sends it again when the person confirms, so
+# both must be the same; the frontend takes it from create_pin() instead of naming it itself.
+_PRODUCT = "PlexDice"
 _TIMEOUT = 15
 _RETRIES = 2
 _BACKOFF = 0.4
@@ -23,7 +26,7 @@ _session = requests.Session()
 def _request(method: str, path: str, token: Optional[str] = None, **kwargs: Any) -> Any:
     """Call plex.tv and return its JSON, retrying briefly on transient connection errors."""
     headers = {
-        "X-Plex-Product": "PlexDice",
+        "X-Plex-Product": _PRODUCT,
         "X-Plex-Version": "1.0",
         "X-Plex-Client-Identifier": settings_store.ensure_client_id(),
         "X-Plex-Device": "PlexDice",
@@ -64,7 +67,7 @@ def error_response(exc: requests.RequestException) -> tuple[Dict[str, str], int]
 
 def create_pin() -> Dict[str, Any]:
     data = _request("POST", "/pins", params={"strong": "true"})
-    return {"id": data["id"], "code": data["code"]}
+    return {"id": data["id"], "code": data["code"], "product": _PRODUCT}
 
 
 def pin_token(pin_id: int) -> Optional[str]:

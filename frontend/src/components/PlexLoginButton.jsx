@@ -48,7 +48,7 @@ export default function PlexLoginButton({ onLogin }) {
       const params = [
         `clientID=${encodeURIComponent(pin.client_id)}`,
         `code=${encodeURIComponent(pin.code)}`,
-        `context[device][product]=${encodeURIComponent('Plex Stats, Dice & Quiz')}`,
+        `context[device][product]=${encodeURIComponent(pin.product)}`,
       ].join('&');
       popup.location.href = `https://app.plex.tv/auth#?${params}`;
       const deadline = Date.now() + LOGIN_TIMEOUT;

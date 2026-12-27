@@ -105,7 +105,7 @@ export function usePlexLogin({ showToast, onSuccess }) {
       const params = [
         `clientID=${encodeURIComponent(id)}`,
         `code=${encodeURIComponent(pin.code)}`,
-        `context[device][product]=${encodeURIComponent('PlexDice')}`,
+        `context[device][product]=${encodeURIComponent(pin.product)}`,
       ].join('&');
       popup.location.href = `https://app.plex.tv/auth#?${params}`;
 
