@@ -16,6 +16,7 @@ import { renderRedactedPlot } from './redact';
 // unanswered. Blur radius (px) — strong enough that printed titles are illegible, while artwork and
 // colours stay distinguishable. Easy to tune: raise for more obscurity, lower for less.
 const GIVEAWAY_BLUR_PX = 7;
+const RETRY_MS = 2000; // between attempts to deliver an answer
 
 function basePoints(timeMs) {
   if (timeMs <= 5000) return 100;
@@ -383,6 +384,7 @@ export default function QuizPlay({ roundId }) {
   const advanceRef = useRef(null);
   const toastRef = useRef(null);
   const scoreRef = useRef(0);
+  const goneRef = useRef(false); // left the round → a late server answer must not navigate anymore
   const introActiveRef = useRef(false); // true while the round-2 overlay freezes the timer
   const roundTwoTimerRef = useRef(null);
 
@@ -401,7 +403,8 @@ export default function QuizPlay({ roundId }) {
     ? (q.options[0].aspect || (OPTIONS_ARE_PERSONS.has(q.mode) ? '1/1' : '2/3'))
     : '2/3';
   const optAspectNum = optAspect === '16/9' ? 16 / 9 : optAspect === '1/1' ? 1 : 2 / 3;
-  const coverFit = useFitCovers(imageOptionCount, optionAreaRef, imageOptionCount > 0, optAspectNum);
+  // The round-2 overlay unmounts the option area, so re-measure once it is gone.
+  const coverFit = useFitCovers(imageOptionCount, optionAreaRef, imageOptionCount > 0 && !showRoundTwoIntro, optAspectNum);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -419,13 +422,15 @@ export default function QuizPlay({ roundId }) {
     } catch {
       /* round gone / offline — fall back to client tallies */
     }
+    if (goneRef.current) return;
     saveResults(roundId, {
       score: stats?.score ?? scoreRef.current,
       size: total,
       stats,
       answers: answersRef.current,
     });
-    navigate(`/quiz/result/${roundId}`);
+    // replace: "back" from the result must not reopen the finished round
+    navigate(`/quiz/result/${roundId}`, { replace: true });
   }, [roundId, total]);
 
   // Close the round-2 overlay (countdown done or tapped) and hand the retry
@@ -461,6 +466,7 @@ export default function QuizPlay({ roundId }) {
   // finish once the round is fully resolved.
   const applyNext = useCallback(
     (resp) => {
+      if (goneRef.current) return;
       if (!resp) {
         finish();
         return;
@@ -486,11 +492,28 @@ export default function QuizPlay({ roundId }) {
       setSelectedIds([]);
       selectedRef.current = [];
       lastTapRef.current = { id: null, ts: 0 };
+      pauseRemainRef.current = dur; // paused during the reveal → resume with the full clock
       // First retry of the session → announce round 2 (timer paused until dismissed).
       if (nextVisit === 'retry' && !roundTwoIntroShown) startRoundTwoIntro();
     },
-    [finish, showToast, roundTwoIntroShown, startRoundTwoIntro],
+    [finish, showToast, roundTwoIntroShown, startRoundTwoIntro, dur],
   );
+
+  // Submit an answer and keep trying while the server is unreachable: a short Wi-Fi drop must not end
+  // the round. Resending is safe, the server re-serves the current question for a duplicate. null =
+  // the round is gone (server restarted).
+  const submitAnswer = useCallback(async (payload) => {
+    while (!goneRef.current) {
+      try {
+        return await quizAnswer(roundId, payload);
+      } catch (e) {
+        if (e.status && e.status < 500) return null;
+        showToast('Keine Verbindung, neuer Versuch …');
+        await new Promise((r) => { setTimeout(r, RETRY_MS); });
+      }
+    }
+    return null;
+  }, [roundId, showToast]);
 
   const lockIn = useCallback(
     (chosenArr, timedOut = false) => {
@@ -545,12 +568,12 @@ export default function QuizPlay({ roundId }) {
       // The server response decides what comes next (retry order is server-side). A correct answer
       // lingers a little (>= 2s) so the brief reveal (title + un-blur) is enjoyable; wrong advances
       // at the normal pace with nothing revealed.
-      const answerPromise = quizAnswer(roundId, payload).catch(() => null);
+      const answerPromise = submitAnswer(payload);
       advanceRef.current = setTimeout(async () => {
         applyNext(await answerPromise);
       }, correct ? Math.max(autoreveal, 2000) : autoreveal);
     },
-    [locked, q, roundId, applyNext, dur, soundOn, showCorrect, autoreveal, reduceMotion],
+    [locked, q, submitAnswer, applyNext, dur, soundOn, showCorrect, autoreveal, reduceMotion],
   );
 
   const onOption = (id) => {
@@ -620,21 +643,46 @@ export default function QuizPlay({ roundId }) {
     return () => clearInterval(iv);
   }, []);
 
+  // Page reloaded mid-round (iOS drops background PWAs): pick up where the server stands instead of
+  // starting over at question 1.
   useEffect(() => {
-    let lock;
-    (async () => {
+    if (!round) return undefined;
+    let alive = true;
+    quizState(roundId).then((st) => {
+      const seen = Object.values(st.status || {});
+      const attempts = seen.reduce((n, s) => n + s.attempts, 0);
+      if (!alive || attempts === 0 || answersRef.current.length > 0) return;
+      const right = seen.filter((s) => s.resolved && !s.forced_resolve).length;
+      setCorrectCount(right);
+      setWrongCount(attempts - right);
+      applyNext({
+        status: st.status, resolved_count: st.resolved_count, current_score: st.stats?.score,
+        done: st.done, next: st.current,
+      });
+    }).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the screen on. The browser drops the lock whenever the page is hidden → take it again.
+  useEffect(() => {
+    let lock = null;
+    let alive = true;
+    const acquire = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         lock = await navigator.wakeLock.request('screen');
+        if (!alive) await lock.release();
       } catch {
-        /* unsupported */
+        /* unsupported or denied */
       }
-    })();
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
     return () => {
-      try {
-        lock && lock.release();
-      } catch {
-        /* ignore */
-      }
+      alive = false;
+      document.removeEventListener('visibilitychange', acquire);
+      lock?.release().catch(() => {});
     };
   }, []);
 
@@ -658,14 +706,15 @@ export default function QuizPlay({ roundId }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [doPause]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
       clearTimeout(advanceRef.current);
       clearTimeout(toastRef.current);
       clearInterval(roundTwoTimerRef.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   if (!round || !q) {
     return (
@@ -703,6 +752,7 @@ export default function QuizPlay({ roundId }) {
   const vignette = remaining <= 5000 && !locked && !isConnect;
 
   const leave = async (to) => {
+    goneRef.current = true;
     clearTimeout(advanceRef.current);
     try {
       await quizAbandon(roundId);
@@ -716,9 +766,10 @@ export default function QuizPlay({ roundId }) {
   // Stop the round and show the Auflösung (every correct answer, incl. missed). Abandon marks
   // the round ended server-side (it is NOT dropped), so /solutions can resolve it.
   const goSolutions = async () => {
+    goneRef.current = true;
     clearTimeout(advanceRef.current);
     try { await quizAbandon(roundId); } catch { /* ignore */ }
-    navigate(`/quiz/solutions/${roundId}`);
+    navigate(`/quiz/solutions/${roundId}`, { replace: true });
   };
 
   // One option chip. coverWidth is set only on the measured image grid (→ a fixed 2:3 box).
@@ -901,7 +952,7 @@ export default function QuizPlay({ roundId }) {
           rounds it fills the screen and hosts the matching columns + Prüfen button (QuizConnect). */}
       <div className={`flex flex-col w-full bg-zinc-950 text-zinc-100 border-t border-amber-500/50 ${isConnect || compactHeader || shortStage ? 'flex-1 min-h-0' : `h-[45%] ${wantsRight ? 'md:h-full md:w-[38%] md:border-t-0 md:border-l' : ''}`}`}>
         {isConnect ? (
-          <QuizConnect question={q} locked={locked} reveal={reveal} onSubmit={(keys) => lockIn(keys)} />
+          <QuizConnect key={visitSeq} question={q} locked={locked} reveal={reveal} onSubmit={(keys) => lockIn(keys)} />
         ) : (
         <>
         {!locked && q.multi_select && (

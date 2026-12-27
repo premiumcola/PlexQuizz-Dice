@@ -15,7 +15,6 @@ requests and never appears in any response body, header, or log line (redacted t
 """
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from datetime import datetime, timezone
@@ -29,23 +28,14 @@ import quiz_hints
 import series_cache
 import series_quiz
 import series_scan
+from plex_client import api_base, redact
 from quiz.filters import year_ok
+from routes.common import hint_level, parse_filters
+from routes.library import proxy_plex_image
 from services import plex_client, settings_store
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("series", __name__, url_prefix="/api/series")
-
-
-def _parse_filters() -> Optional[Dict[str, Any]]:
-    """Decode the optional ?filters=<json> dice-style pre-filter (None when absent/invalid)."""
-    raw = request.args.get("filters")
-    if not raw:
-        return None
-    try:
-        data = json.loads(raw)
-    except (ValueError, TypeError):
-        return None
-    return data if isinstance(data, dict) and data else None
 
 _PROXY_TIMEOUT = 20
 _STALE_HOURS = 24
@@ -54,15 +44,18 @@ _scan_lock = threading.Lock()
 _scanning = False
 
 
-def _redact(text: str, token: str) -> str:
-    return text.replace(token, "****") if token else text
-
-
 def _plex_base_token():
-    """Return (base_url, token, plex_settings). Prefer the manual LAN URL when set."""
+    """Return (base_url, token, plex_settings)."""
     plex = settings_store.get("plex")
-    base = (plex.get("plex_server_url") or plex.get("url") or "").rstrip("/")
-    return base, plex.get("token") or "", plex
+    return api_base(plex), plex.get("token") or "", plex
+
+
+def _body_rating_key(body: Dict[str, Any]) -> Optional[int]:
+    """The posted ratingKey as int, None when missing or not a number."""
+    try:
+        return int(body.get("ratingKey"))
+    except (TypeError, ValueError):
+        return None
 
 
 def _run_scan() -> None:
@@ -74,14 +67,14 @@ def _run_scan() -> None:
             logger.warning("Series scan skipped: Plex not configured")
             return
         server = plex_client.connect_from_settings(plex, timeout=30)
-        entries = series_scan.scan_series(server, series_scan.tv_section_ids(server))
+        entries = series_scan.scan_series(server)
         series_cache.write_cache(entries)
         total = len(entries)
         themed = sum(1 for e in entries if e.get("has_theme"))
         pct = round(themed / total * 100, 1) if total else 0.0
         logger.info("series scan done: %d/%d themed (%.1f%%)", themed, total, pct)
     except Exception as exc:  # noqa: BLE001 — surface a redacted reason, never the token
-        logger.warning("Series scan failed: %s", _redact(str(exc), token))
+        logger.warning("Series scan failed: %s", redact(str(exc), token))
     finally:
         with _scan_lock:
             _scanning = False
@@ -134,7 +127,7 @@ def eligible():
     the rest (genre/runtime/FSK/rating) rather than emptying the pool."""
     cache = series_cache.load_cache()
     _maybe_autoscan(cache)
-    filters = _parse_filters()
+    filters = parse_filters()
     shows = [
         {
             "ratingKey": s.get("ratingKey"),
@@ -172,35 +165,18 @@ def coverage():
 def thumb(rating_key: int):
     """Proxy a show's poster (or backdrop art with ?art=1) so the Plex token never reaches the
     browser. Art falls back to the poster when a show has no cached backdrop."""
-    cache = series_cache.load_cache()
-    show = next((s for s in cache.get("shows", []) if s.get("ratingKey") == rating_key), None)
-    if show and request.args.get("art"):
-        path = show.get("art") or show.get("thumb")
-    else:
-        path = show.get("thumb") if show else None
+    show = series_quiz.find_show(rating_key) or {}
+    path = (request.args.get("art") and show.get("art")) or show.get("thumb")
     base, token, _ = _plex_base_token()
     if not path or not base or not token:
         return jsonify({"error": "not found"}), 404
-    target = urljoin(base + "/", path.lstrip("/"))
-    try:
-        upstream = requests.get(target, params={"X-Plex-Token": token},
-                                timeout=_PROXY_TIMEOUT, verify=False)
-    except requests.RequestException as exc:
-        logger.warning("Series thumb proxy failed for %s: %s", rating_key, _redact(str(exc), token))
-        return jsonify({"error": "upstream error"}), 502
-    if upstream.status_code != 200:
-        return jsonify({"error": "upstream status"}), upstream.status_code
-    return Response(upstream.content,
-                    content_type=upstream.headers.get("Content-Type", "image/jpeg"),
-                    headers={"Cache-Control": "public, max-age=86400"})
+    return proxy_plex_image(path)
 
 
 @bp.get("/theme/<int:rating_key>")
 def theme(rating_key: int):
     """Stream a show's ~30s theme audio from Plex, token attached server-side, chunked."""
-    cache = series_cache.load_cache()
-    show = next((s for s in cache.get("shows", []) if s.get("ratingKey") == rating_key), None)
-    theme_path = show.get("theme_path") if show else None
+    theme_path = (series_quiz.find_show(rating_key) or {}).get("theme_path")
     base, token, _ = _plex_base_token()
     if not theme_path or not base or not token:
         return jsonify({"error": "Theme nicht gefunden"}), 404
@@ -209,7 +185,7 @@ def theme(rating_key: int):
         upstream = requests.get(target, params={"X-Plex-Token": token},
                                 stream=True, timeout=_PROXY_TIMEOUT, verify=False)
     except requests.RequestException as exc:
-        logger.warning("Series theme proxy failed for %s: %s", rating_key, _redact(str(exc), token))
+        logger.warning("Series theme proxy failed for %s: %s", rating_key, redact(str(exc), token))
         return jsonify({"error": "Theme nicht gefunden"}), 404
     if upstream.status_code != 200:
         upstream.close()
@@ -237,9 +213,8 @@ def theme(rating_key: int):
 def score():
     """Live match meter for a typed series guess: {score 0-100, accepted}. No answer text."""
     body = request.get_json(silent=True) or {}
-    try:
-        rk = int(body.get("ratingKey"))
-    except (TypeError, ValueError):
+    rk = _body_rating_key(body)
+    if rk is None:
         return jsonify({"error": "ratingKey fehlt"}), 400
     result = series_quiz.score(rk, str(body.get("guess") or ""))
     if result is None:
@@ -251,9 +226,8 @@ def score():
 def answer():
     """Final answer: {correct} plus 'reveal' ONLY when correct (HARD RULE, server-side)."""
     body = request.get_json(silent=True) or {}
-    try:
-        rk = int(body.get("ratingKey"))
-    except (TypeError, ValueError):
+    rk = _body_rating_key(body)
+    if rk is None:
         return jsonify({"error": "ratingKey fehlt"}), 400
     result = series_quiz.answer(rk, str(body.get("guess") or ""))
     if result is None:
@@ -274,16 +248,13 @@ def sample():
 def hint():
     """POST /api/series/hint — progressive letter hint for the series title {length, revealed}."""
     body = request.get_json(silent=True) or {}
-    try:
-        rk = int(body.get("ratingKey"))
-    except (TypeError, ValueError):
+    rk = _body_rating_key(body)
+    if rk is None:
         return jsonify({"error": "ratingKey fehlt"}), 400
     title = series_quiz.title_for(rk)
     if not title:
         return jsonify({"error": "Serie nicht gefunden"}), 404
-    level = body.get("level", 1)
-    level = int(level) if isinstance(level, (int, float)) and not isinstance(level, bool) else 1
-    return jsonify(quiz_hints.reveal_letters(title, max(0, level)))
+    return jsonify(quiz_hints.reveal_letters(title, hint_level(body)))
 
 
 @bp.post("/rescan")

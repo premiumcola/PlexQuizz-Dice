@@ -7,18 +7,9 @@ from __future__ import annotations
 
 import logging
 import random
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Collection, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
-
-# Distractor strategy names (mode → strategy mapping lives in quiz/modes.py).
-STRATEGIES = (
-    "genre_and_decade",
-    "genre_adjacent",
-    "decade_adjacent",
-    "collection_other",
-    "same_decade_different_genre",
-)
 
 
 def decade_of(year: Any) -> Optional[int]:
@@ -108,7 +99,7 @@ class QuizLibrary:
 
     # ---- movie distractors ----
     def movie_distractors(
-        self, target: Dict[str, Any], strategy: str, k: int, exclude: Sequence[str] = ()
+        self, target: Dict[str, Any], strategy: str, k: int, exclude: Collection[str] = ()
     ) -> List[Dict[str, Any]]:
         """Up to k plausible wrong movies (unique titles), walking the strategy's
         filter chain from most specific down to "any movie" so it never fails."""

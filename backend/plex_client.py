@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import requests
 import urllib3
+from plexapi.exceptions import NotFound
 from plexapi.myplex import MyPlexAccount
 from plexapi.server import PlexServer
 from urllib3.exceptions import InsecureRequestWarning
@@ -30,6 +31,17 @@ def parse_fsk(content_rating: Optional[str]) -> Optional[int]:
                 return bucket
         return 0
     return _US_RATINGS.get(content_rating.strip().upper())
+
+
+def api_base(plex: Dict[str, Any]) -> str:
+    """Base URL for server-side Plex calls: the manual LAN override when set, else ``url``."""
+    base = (plex.get("plex_server_url") or "").strip() or plex.get("url") or ""
+    return base.rstrip("/")
+
+
+def redact(text: str, token: str) -> str:
+    """Mask the Plex token (requests puts the full query string into its exceptions)."""
+    return text.replace(token, "****") if token else text
 
 
 _PLEX_DIRECT = re.compile(r"^https?://([\d-]+)\.[a-f0-9]+\.plex\.direct(:\d+)?$")
@@ -154,6 +166,15 @@ class PlexClient:
             if section.type == "show"
         ]
 
+    @staticmethod
+    def _movie_sections(server: PlexServer, section_ids: Optional[List[str]]) -> List[Any]:
+        """The server's movie libraries, limited to ``section_ids`` when given."""
+        wanted = {str(s) for s in section_ids} if section_ids else None
+        return [
+            s for s in server.library.sections()
+            if s.type == "movie" and (wanted is None or str(s.key) in wanted)
+        ]
+
     def fetch_all_movies(
         self,
         server: PlexServer,
@@ -161,18 +182,13 @@ class PlexClient:
         base_url: Optional[str] = None,
         manual_url: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        wanted = {str(s) for s in section_ids} if section_ids else None
         machine_id = server.machineIdentifier
         api_base = (base_url or getattr(server, "_baseurl", "") or "").rstrip("/")
         # Browser-friendly deep-link base: manual URL, else plex.direct → LAN IP.
         link_base = _lan_link_base(api_base, manual_url)
         logger.info("Deep-link base: %s", link_base)
         movies: List[Dict[str, Any]] = []
-        for section in server.library.sections():
-            if section.type != "movie":
-                continue
-            if wanted is not None and str(section.key) not in wanted:
-                continue
+        for section in self._movie_sections(server, section_ids):
             for movie in section.all():
                 movies.append(self._movie_dict(movie, machine_id, link_base))
         logger.info("Fetched %d movies from Plex", len(movies))
@@ -183,13 +199,8 @@ class PlexClient:
     ) -> Dict[str, Optional[str]]:
         """Map rating_key → Plex Discover id from the section listing (no per-movie
         fetch), to backfill plex_guid onto an existing cache without a full re-sync."""
-        wanted = {str(s) for s in section_ids} if section_ids else None
         out: Dict[str, Optional[str]] = {}
-        for section in server.library.sections():
-            if section.type != "movie":
-                continue
-            if wanted is not None and str(section.key) not in wanted:
-                continue
+        for section in self._movie_sections(server, section_ids):
             for movie in section.all():
                 out[str(movie.ratingKey)] = _parse_plex_guid(getattr(movie, "guid", None))
         return out
@@ -199,10 +210,14 @@ class PlexClient:
     ) -> Optional[Dict[str, Any]]:
         """One ``fetchItem`` per movie → top cast + crew/studio/country/tagline/
         collections. Returns ``{actors, meta, thumbs}`` (thumbs maps person key →
-        raw Plex thumb for the thumb proxy), or ``None`` if the item can't be loaded."""
+        raw Plex thumb for the thumb proxy), or ``None`` if the item can't be loaded.
+        Raises when the server itself is unreachable, so an outage isn't taken for "no cast"."""
         try:
             item = server.fetchItem(int(rating_key))
-        except Exception:  # noqa: BLE001 — a missing/oddball item just yields nothing
+        except NotFound:
+            return None
+        except Exception:  # noqa: BLE001 — an oddball item just yields nothing...
+            server.query("/")  # ...unless Plex is down or rejects the token: raises
             return None
 
         thumbs: Dict[str, str] = {}

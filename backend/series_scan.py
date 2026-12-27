@@ -31,35 +31,16 @@ def _show_entry(show: Any) -> Dict[str, Any]:
     }
 
 
-def tv_section_ids(plex_server: Any) -> List[int]:
-    """Return the section ids of every 'show'-type library on the server."""
-    ids: List[int] = []
-    for section in plex_server.library.sections():
-        if getattr(section, "type", None) == "show":
-            try:
-                ids.append(int(getattr(section, "key")))
-            except (TypeError, ValueError):
-                continue
-    return ids
+def scan_series(plex_server: Any) -> List[Dict[str, Any]]:
+    """Return one dict per show across all 'show'-type libraries.
 
-
-def scan_series(plex_server: Any, selected_section_ids: List[int]) -> List[Dict[str, Any]]:
-    """Return one dict per show across the given TV section ids.
-
-    Only 'show'-type sections are scanned. Each entry carries ``has_theme`` + ``theme_path``
-    so the cache feeds both the eligible quiz pool and the coverage (missing) report.
+    Each entry carries ``has_theme`` + ``theme_path`` so the cache feeds both the eligible quiz pool and the coverage (missing) report.
     """
-    wanted = {int(s) for s in selected_section_ids} if selected_section_ids else None
     entries: List[Dict[str, Any]] = []
     for section in plex_server.library.sections():
         if getattr(section, "type", None) != "show":
             continue
-        try:
-            sid = int(getattr(section, "key", -1))
-        except (TypeError, ValueError):
-            sid = -1
-        if wanted is not None and sid not in wanted:
-            continue
+        sid = getattr(section, "key", None)
         try:
             shows = section.all()
         except Exception as exc:  # noqa: BLE001 — one bad section must not abort the scan

@@ -69,13 +69,6 @@ def _maybe_enrich() -> None:
     """On boot, if the cache predates cast/metadata (schema < 3) or was interrupted,
     kick off background enrichment so the quiz modes light up."""
     try:
-        status = library_cache.status()
-        if status.get("cast_enriched") and status.get("meta_enriched"):
-            return
-        if not library_cache.movies():
-            return
-        if not settings_store.get("plex").get("token"):
-            return
         if library_cache.start_enrichment(plex_client, settings_store):
             logger.info("Started background library enrichment on boot")
     except Exception as exc:  # noqa: BLE001
@@ -173,7 +166,8 @@ net_setup.bootstrap()
 _log_persistence_diagnostics()
 _seed_from_env()
 settings_store.ensure_client_id()
-_maybe_enrich()
 _heal_stale_deep_links()
 _backfill_deeplink_fields()
 _backfill_plex_guid()
+# Last: its thread saves the movie dicts the three steps above still modify.
+_maybe_enrich()

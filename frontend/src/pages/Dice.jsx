@@ -104,6 +104,23 @@ export default function Dice({ onNeedSettings }) {
     [movies],
   );
 
+  // Drop the info block and disown any request still running for the previous film.
+  const infoReq = useRef(0);
+  const clearInfo = () => {
+    infoReq.current += 1;
+    setAiInfo(null);
+    setAiLoading(false);
+  };
+
+  // Timers of the current roll (ticker, reveal, fireworks). A new roll or leaving the page ends
+  // them all, so no burst lands in the next roll and no unseen film leaves the cup.
+  const rollTimers = useRef([]);
+  const clearRollTimers = () => {
+    rollTimers.current.forEach(clearTimeout); // also clears the ticker interval
+    rollTimers.current = [];
+  };
+  useEffect(() => clearRollTimers, []);
+
   // Load saved preferences (once), then fetch the library.
   useEffect(() => {
     const p = loadPrefs();
@@ -137,36 +154,41 @@ export default function Dice({ onNeedSettings }) {
     })();
   }, [onNeedSettings]);
 
-  // Once movies + prefs are ready, snap any unset year range to the library bounds.
+  // Once movies + prefs are ready, snap any unset year range to the library bounds. A failed or
+  // empty load has no real bounds, so it must not touch the saved range.
   useEffect(() => {
-    if (!moviesReady || !prefsLoaded) return;
+    if (movies.length === 0 || !prefsLoaded) return;
     setYearMin((prev) => (prev == null ? yearBounds.min : Math.max(yearBounds.min, prev)));
     setYearMax((prev) => (prev == null ? yearBounds.max : Math.min(yearBounds.max, prev)));
-  }, [moviesReady, prefsLoaded, yearBounds.min, yearBounds.max]);
+  }, [movies.length, prefsLoaded, yearBounds.min, yearBounds.max]);
 
-  // Persist preferences whenever they change (after initial load).
+  // Persist preferences whenever they change (after initial load). A year handle resting on the
+  // library bound is stored as null (= open), so films added later outside today's bounds count.
   useEffect(() => {
-    if (!prefsLoaded) return;
+    if (!prefsLoaded || movies.length === 0) return;
     try {
       localStorage.setItem(
         PREFS_KEY,
         JSON.stringify({
-          genreGroups, yearMin, yearMax, runtimeMin, runtimeMax,
-          fskMin, fskMax, ratingMin, ratingMax,
+          genreGroups,
+          yearMin: yearMin === yearBounds.min ? null : yearMin,
+          yearMax: yearMax === yearBounds.max ? null : yearMax,
+          runtimeMin, runtimeMax, fskMin, fskMax, ratingMin, ratingMax,
         }),
       );
     } catch {
       /* storage unavailable */
     }
-  }, [prefsLoaded, genreGroups, yearMin, yearMax, runtimeMin, runtimeMax, fskMin, fskMax, ratingMin, ratingMax]);
+  }, [prefsLoaded, movies.length, yearBounds.min, yearBounds.max, genreGroups, yearMin, yearMax, runtimeMin, runtimeMax, fskMin, fskMax, ratingMin, ratingMax]);
 
+  const savedWatched = useRef('all'); // what the server has, so only a real change is written back
   // Load the persisted watched-status choice from server settings (ui.last_filters).
   useEffect(() => {
     (async () => {
       try {
         const s = await getSettings();
         const w = s?.ui?.last_filters?.watched;
-        if (w === 'all' || w === 'unseen' || w === 'seen') setWatched(w);
+        if (w === 'all' || w === 'unseen' || w === 'seen') { savedWatched.current = w; setWatched(w); }
       } catch {
         /* settings unavailable — keep default */
       } finally {
@@ -177,7 +199,8 @@ export default function Dice({ onNeedSettings }) {
 
   // Persist the watched-status choice back to server settings once loaded.
   useEffect(() => {
-    if (!settingsLoaded) return;
+    if (!settingsLoaded || watched === savedWatched.current) return;
+    savedWatched.current = watched;
     saveSettings({ ui: { last_filters: { watched } } }).catch(() => {});
   }, [settingsLoaded, watched]);
 
@@ -198,7 +221,7 @@ export default function Dice({ onNeedSettings }) {
     const m = movies.find((x) => String(x.key) === String(key));
     if (m) {
       setPicked(m);
-      setAiInfo(null);
+      clearInfo();
     }
     window.history.replaceState({}, '', '/');
   }, [moviesReady, movies]);
@@ -255,10 +278,13 @@ export default function Dice({ onNeedSettings }) {
   // Draw one film from `cup`; `keptDrawn` is the drawn list the new key is added to.
   const roll = (cup, keptDrawn) => {
     if (cup.length === 0) return;
+    clearRollTimers();
+    const later = (fn, ms) => rollTimers.current.push(setTimeout(fn, ms));
+    setFireworks(false);
     setRolling(true);
     setShowFilters(false);
     setShowHistory(false);
-    setAiInfo(null);
+    clearInfo();
     setFunnelExpanded(false); // each new roll starts collapsed in result mode
     setShowFiltersOnResult(false); // …and the filter bars stay tucked away
 
@@ -268,8 +294,9 @@ export default function Dice({ onNeedSettings }) {
     const tickInterval = setInterval(() => {
       setTicker(filtered[Math.floor(Math.random() * filtered.length)]);
     }, 90);
+    rollTimers.current.push(tickInterval);
 
-    setTimeout(() => {
+    later(() => {
       clearInterval(tickInterval);
       setTicker(null);
       setPicked(choice);
@@ -285,10 +312,10 @@ export default function Dice({ onNeedSettings }) {
       // Fire celebration AFTER the card has settled in its final position:
       // revealCard 0.55s animation + the +600ms scroll kickoff + ~400ms smooth-scroll
       // settle ≈ 1.05s. Trigger at 1.2s so the burst lands on the fully laid-out view.
-      setTimeout(() => {
+      later(() => {
         setFireworksKey((k) => k + 1);
         setFireworks(true);
-        setTimeout(() => setFireworks(false), 1800);
+        later(() => setFireworks(false), 1800);
       }, 1200);
     }, 2400);
   };
@@ -305,16 +332,19 @@ export default function Dice({ onNeedSettings }) {
 
   const fetchInfo = async (force = false) => {
     if (!picked) return;
+    infoReq.current += 1;
+    const req = infoReq.current;
     setLoadingVerb(LOADING_VERBS[Math.floor(Math.random() * LOADING_VERBS.length)]);
     setAiLoading(true);
     try {
       const data = await movieInfo(picked.key, force);
+      if (req !== infoReq.current) return; // another film is showing by now
       setAiInfo(data);
       setFactView((data.facts || []).slice(0, FACT_SHOW));
     } catch (e) {
-      setAiInfo({ error: e.message || 'Fehler' });
+      if (req === infoReq.current) setAiInfo({ error: e.message || 'Fehler' });
     } finally {
-      setAiLoading(false);
+      if (req === infoReq.current) setAiLoading(false);
     }
   };
 
@@ -363,7 +393,7 @@ export default function Dice({ onNeedSettings }) {
 
   const selectPicked = (m) => {
     setPicked(m);
-    setAiInfo(null);
+    clearInfo();
     setShowHistory(false);
   };
 

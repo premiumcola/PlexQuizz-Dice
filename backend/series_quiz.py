@@ -7,7 +7,6 @@ returned ONLY for a correct guess (HARD RULE); a wrong guess gets {"correct": Fa
 """
 from __future__ import annotations
 
-import logging
 import random
 import re
 from typing import Any, Dict, Optional
@@ -16,13 +15,11 @@ from urllib.parse import quote
 import fuzzy_match
 import series_cache
 
-logger = logging.getLogger(__name__)
-
 _IMDB_RE = re.compile(r"(tt\d{6,})", re.IGNORECASE)
 _PLEX_GUID_RE = re.compile(r"plex://[^/]+/([0-9a-fA-F]+)")
 
 
-def _find_show(rating_key: int) -> Optional[Dict[str, Any]]:
+def find_show(rating_key: int) -> Optional[Dict[str, Any]]:
     for show in series_cache.load_cache().get("shows", []):
         if show.get("ratingKey") == rating_key:
             return show
@@ -58,7 +55,7 @@ def _reveal(show: Dict[str, Any]) -> Dict[str, Any]:
 
 def title_for(rating_key: int) -> Optional[str]:
     """The show's title (for letter hints). None if the show is unknown."""
-    show = _find_show(rating_key)
+    show = find_show(rating_key)
     return show.get("title") if show else None
 
 
@@ -74,21 +71,25 @@ def random_sample() -> Optional[Dict[str, Any]]:
     return {"ratingKey": show.get("ratingKey"), "title": show.get("title"), "year": show.get("year")}
 
 
+def _similarity(show: Dict[str, Any], guess: str) -> float:
+    return fuzzy_match.similarity(guess or "", show.get("title") or "")
+
+
 def score(rating_key: int, guess: str) -> Optional[Dict[str, Any]]:
     """Live meter: {score 0-100, accepted}. None if the show is unknown. No answer text."""
-    show = _find_show(rating_key)
+    show = find_show(rating_key)
     if show is None:
         return None
-    sim = fuzzy_match.similarity(guess or "", show.get("title") or "")
+    sim = _similarity(show, guess)
     return {"score": round(sim * 100), "accepted": sim >= fuzzy_match.DEFAULT_THRESHOLD}
 
 
 def answer(rating_key: int, guess: str) -> Optional[Dict[str, Any]]:
     """Final answer: {correct} plus 'reveal' ONLY when correct. None if the show is unknown."""
-    show = _find_show(rating_key)
+    show = find_show(rating_key)
     if show is None:
         return None
-    sim = fuzzy_match.similarity(guess or "", show.get("title") or "")
+    sim = _similarity(show, guess)
     if sim < fuzzy_match.DEFAULT_THRESHOLD:
         return {"correct": False}
     return {"correct": True, "reveal": _reveal(show)}

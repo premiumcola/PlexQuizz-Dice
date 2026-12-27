@@ -23,7 +23,8 @@ function GenreChip({ genre, single, activeId, overId, connectMode, onTap, onRemo
     timer.current = setTimeout(() => { fired.current = true; onLongPress(genre); }, LONG_PRESS_MS);
   };
   const cancel = () => clearTimeout(timer.current);
-  const click = () => {
+  const click = (e) => {
+    e.stopPropagation(); // the chip row's own click cancels connect mode
     if (fired.current) { fired.current = false; return; } // long-press already handled it
     onTap(genre);
   };
@@ -131,13 +132,15 @@ export default function GenrePicker({ groups, allGenres, onChange }) {
     else if (over.id !== active.id) mergeInto(active.id, over.id);
   };
 
+  const onDragCancel = () => { setActiveId(null); setOverId(null); };
+
   const chipProps = { activeId, overId, connectMode, onTap: tapGenre, onRemove: removeGenre, onLongPress: longPress };
   const showHint = selected.size > 0 && !hasMadeGroup && !hintDismissed;
 
   return (
     <div>
       {groups.length > 0 && (
-        <DndContext sensors={sensors} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
           <div className="flex flex-wrap gap-2 mb-2" onClick={() => connectMode && setConnectMode(null)}>
             {groups.map((group, gi) =>
               group.length === 1 ? (
@@ -177,7 +180,7 @@ export default function GenrePicker({ groups, allGenres, onChange }) {
       )}
 
       {connectMode && (
-        <p className="text-xs text-amber-300 mb-2">Tippe ein weiteres Genre zum Verbinden — oder hier zum Abbrechen.</p>
+        <p onClick={() => setConnectMode(null)} className="text-xs text-amber-300 mb-2">Tippe ein weiteres Genre zum Verbinden — oder hier zum Abbrechen.</p>
       )}
       {showHint && !connectMode && (
         <div className="mb-2 flex items-start gap-2 text-xs text-zinc-400">

@@ -70,6 +70,7 @@ class Session:
         self._visit_count: int = 1 if order else 0
         self.started_at_utc: Optional[str] = None
         self.completed_at_utc: Optional[str] = None
+        self._lock = threading.Lock()  # a double-tap arrives on two gunicorn threads
         self.ended = False  # set on abandon — keeps the session alive for the Auflösung
 
     # ---- Mastery flow ----
@@ -108,6 +109,17 @@ class Session:
         chosen_option_id: Optional[str],
         time_ms: Optional[int],
         chosen_ids: Optional[List[str]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Score one answer and serve the next question. None if the question is unknown."""
+        with self._lock:
+            return self._record(question_id, chosen_option_id, time_ms, chosen_ids)
+
+    def _record(
+        self,
+        question_id: str,
+        chosen_option_id: Optional[str],
+        time_ms: Optional[int],
+        chosen_ids: Optional[List[str]],
     ) -> Optional[Dict[str, Any]]:
         question = self._by_id.get(question_id)
         if not question:
@@ -219,11 +231,10 @@ class Session:
         return out
 
     def stats_payload(self) -> Dict[str, Any]:
-        vals = list(self.status.values())
-        first_try = sum(1 for s in vals if s["resolved"] and s["first_try_correct"] and not s["forced_resolve"])
-        forced = sum(1 for s in vals if s["forced_resolve"])
-        retry = sum(1 for s in vals if s["resolved"] and not s["first_try_correct"] and not s["forced_resolve"])
-        retry_attempts = [s["attempts"] for s in vals if s["resolved"] and not s["first_try_correct"] and not s["forced_resolve"]]
+        vals = self.status.values()
+        solved = [s for s in vals if s["resolved"] and not s["forced_resolve"]]
+        first_try = sum(1 for s in solved if s["first_try_correct"])
+        retry_attempts = [s["attempts"] for s in solved if not s["first_try_correct"]]
         retry_avg = round(sum(retry_attempts) / len(retry_attempts), 1) if retry_attempts else 0
         elapsed: Optional[int] = None
         if self.started_at_utc and self.completed_at_utc:
@@ -239,8 +250,8 @@ class Session:
         return {
             "total": len(self.order),
             "first_try": first_try,
-            "retry": retry,
-            "forced": forced,
+            "retry": len(retry_attempts),
+            "forced": sum(1 for s in vals if s["forced_resolve"]),
             "retry_avg_attempts": retry_avg,
             "elapsed_seconds": elapsed,
             "started_at_utc": self.started_at_utc,
@@ -284,7 +295,3 @@ class SessionStore:
     def get(self, round_id: str) -> Optional[Session]:
         with self._lock:
             return self._sessions.get(round_id)
-
-    def drop(self, round_id: str) -> Optional[Session]:
-        with self._lock:
-            return self._sessions.pop(round_id, None)

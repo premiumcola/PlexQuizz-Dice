@@ -161,10 +161,13 @@ def _person_image_stem(p: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _single(correct, distractors):
-    options = [correct] + list(distractors)
+def _question(stem, correct, distractors, **extra) -> Optional[Dict[str, Any]]:
+    """Single-choice question of 1 correct + 3 wrong options; None when there are too few."""
+    if len(distractors) < 3:
+        return None
+    options = [correct, *distractors]
     random.shuffle(options)
-    return {"options": options, "correct_option_id": correct["id"]}
+    return {"stem": stem, "options": options, "correct_option_id": correct["id"], **extra}
 
 
 def _runtime_label(v: int) -> str:
@@ -175,9 +178,7 @@ def _runtime_label(v: int) -> str:
 # ---------- TIER 1 ----------
 def b_cover_to_title(m, lib):
     d = lib.movie_distractors(m, "genre_and_decade", 3)
-    if len(d) < 3:
-        return None
-    return {"stem": _poster_stem(m), **_single(_title(m), [_title(x) for x in d])}
+    return _question(_poster_stem(m), _title(m), [_title(x) for x in d])
 
 
 def b_cover_to_decade(m, lib):
@@ -186,36 +187,29 @@ def b_cover_to_decade(m, lib):
         return None
     present = sorted({decade_of(x.get("year")) for x in lib.movies if decade_of(x.get("year")) is not None})
     others = lib.value_distractors(dec, present, 3)
-    if len(others) < 3:
-        return None
-    return {"stem": _poster_stem(m), **_single(_chip(f"{dec}er"), [_chip(f"{o}er") for o in others])}
+    return _question(_poster_stem(m), _chip(f"{dec}er"), [_chip(f"{o}er") for o in others])
 
 
 def b_cover_to_genre(m, lib):
     pg = lib.primary_genre(m)
     if not pg:
         return None
-    others = lib.value_distractors(pg, list(lib.genres), 3)
-    if len(others) < 3:
-        return None
-    return {"stem": _poster_stem(m), **_single(_chip(pg), [_chip(o) for o in others])}
+    # The film's further genres would be right answers too, so they can't be distractors.
+    others = lib.value_distractors(pg, lib.genres - set(m.get("genres") or []), 3)
+    return _question(_poster_stem(m), _chip(pg), [_chip(o) for o in others])
 
 
 def b_cover_to_studio(m, lib):
     if not m.get("studio"):
         return None
     others = lib.studio_peers(m, 3)  # STUDIO_PEER + genre fallback
-    if len(others) < 3:
-        return None
-    return {"stem": _poster_stem(m), **_single(_chip(m["studio"]), [_chip(o) for o in others])}
+    return _question(_poster_stem(m), _chip(m["studio"]), [_chip(o) for o in others])
 
 
 def b_title_year_to_cover(m, lib):
     d = lib.movie_distractors(m, "genre_and_decade", 3)
-    if len(d) < 3:
-        return None
     stem = _text_stem(f"{m['title']} ({m.get('year') or '?'})")
-    return {"stem": stem, **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(stem, _poster(m), [_poster(x) for x in d])
 
 
 # ---------- TIER 2 ----------
@@ -226,10 +220,8 @@ def b_actor_to_movie(m, lib):
     actor = actors[0]
     exclude = [x["key"] for x in lib.actor_movies.get(actor["name"], [])]
     d = lib.movie_distractors(m, "genre_adjacent", 3, exclude=exclude)
-    if len(d) < 3:
-        return None
-    return {"stem": _person_image_stem(actor), "actor_name": actor.get("name"),
-            **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(_person_image_stem(actor), _poster(m), [_poster(x) for x in d],
+                     actor_name=actor.get("name"))
 
 
 def _is_animation(m: Dict[str, Any]) -> bool:
@@ -246,14 +238,10 @@ def b_movie_to_actor(m, lib):
     correct_actor = actors[0]
     in_movie = {a.get("name") for a in (m.get("actors") or [])}
     d = lib.person_distractors("actor", m, in_movie, 3)
-    if len(d) < 3:
-        return None
-    out = {"stem": _movie_art_stem(m), "actor_name": correct_actor.get("name"),
-           **_single(_person_opt(correct_actor), [_person_opt(p) for p in d])}
-    if _is_animation(m):
-        out["tier"] = 3  # voice cast unrecognisable → hardest; make() merges this over the default
-        out["difficulty"] = 3
-    return out
+    # Voice cast unrecognisable → hardest; make() merges this over the default tier.
+    extra = {"tier": 3, "difficulty": 3} if _is_animation(m) else {}
+    return _question(_movie_art_stem(m), _person_opt(correct_actor), [_person_opt(p) for p in d],
+                     actor_name=correct_actor.get("name"), **extra)
 
 
 def b_plot_to_movie(m, lib):
@@ -262,9 +250,7 @@ def b_plot_to_movie(m, lib):
         return None
     plot = _censor_plot(plot, m)[0]  # hide the title / cast spoilers before serving the plot
     d = lib.movie_distractors(m, "genre_and_decade", 3)
-    if len(d) < 3:
-        return None
-    return {"stem": _text_stem(plot), **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(_text_stem(plot), _poster(m), [_poster(x) for x in d])
 
 
 def b_tagline_to_movie(m, lib):
@@ -272,9 +258,7 @@ def b_tagline_to_movie(m, lib):
     if not tagline:
         return None
     d = lib.movie_distractors(m, "genre_adjacent", 3)
-    if len(d) < 3:
-        return None
-    return {"stem": _text_stem(tagline), **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(_text_stem(tagline), _poster(m), [_poster(x) for x in d])
 
 
 def b_director_to_movie(m, lib):
@@ -284,9 +268,7 @@ def b_director_to_movie(m, lib):
     director = dirs[0]
     exclude = [x["key"] for x in lib.director_movies.get(director["name"], [])]
     d = lib.movie_distractors(m, "genre_adjacent", 3, exclude=exclude)
-    if len(d) < 3:
-        return None
-    return {"stem": _person_image_stem(director), **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(_person_image_stem(director), _poster(m), [_poster(x) for x in d])
 
 
 def b_movie_to_fsk(m, lib):
@@ -297,9 +279,7 @@ def b_movie_to_fsk(m, lib):
     if correct >= 12:  # CLOSE_VALUE: 16 vs 12 vs 18, avoid the trivial 0
         pool = [v for v in pool if v != 0] or pool
     others = sorted(pool, key=lambda v: abs(v - correct))[:3]
-    if len(others) < 3:
-        return None
-    return {"stem": _movie_art_stem(m), **_single(_chip(f"FSK {correct}"), [_chip(f"FSK {o}") for o in others])}
+    return _question(_movie_art_stem(m), _chip(f"FSK {correct}"), [_chip(f"FSK {o}") for o in others])
 
 
 def b_movie_to_country(m, lib):
@@ -307,10 +287,8 @@ def b_movie_to_country(m, lib):
     if not countries:
         return None
     correct = countries[0]
-    others = lib.value_distractors(correct, list(lib.countries), 3)
-    if len(others) < 3:
-        return None
-    return {"stem": _movie_art_stem(m), **_single(_chip(correct), [_chip(o) for o in others])}
+    others = lib.value_distractors(correct, lib.countries - set(countries), 3)  # co-producers are right too
+    return _question(_movie_art_stem(m), _chip(correct), [_chip(o) for o in others])
 
 
 # ---------- TIER 3 ----------
@@ -323,9 +301,7 @@ def b_movie_to_director(m, lib):
     correct_dir = dirs[0]
     in_movie = {p.get("name") for p in (m.get("directors") or [])}
     d = lib.person_distractors("director", m, in_movie, 3)
-    if len(d) < 3:
-        return None
-    return {"stem": _movie_art_stem(m), **_single(_person_opt(correct_dir), [_person_opt(p) for p in d])}
+    return _question(_movie_art_stem(m), _person_opt(correct_dir), [_person_opt(p) for p in d])
 
 
 def b_movie_to_year_exact(m, lib):
@@ -333,9 +309,7 @@ def b_movie_to_year_exact(m, lib):
         return None
     year = int(m["year"])
     others = lib.numeric_distractors(year, 2, 1, 3)
-    if len(others) < 3:
-        return None
-    return {"stem": _movie_art_stem(m), **_single(_chip(year), [_chip(o) for o in others])}
+    return _question(_movie_art_stem(m), _chip(year), [_chip(o) for o in others])
 
 
 def b_movie_to_runtime(m, lib):
@@ -343,10 +317,7 @@ def b_movie_to_runtime(m, lib):
         return None
     rt = int(m["duration_min"])
     others = lib.numeric_distractors(rt, 15, 5, 3)
-    if len(others) < 3:
-        return None
-    return {"stem": _movie_art_stem(m),
-            **_single(_chip(_runtime_label(rt)), [_chip(_runtime_label(o)) for o in others])}
+    return _question(_movie_art_stem(m), _chip(_runtime_label(rt)), [_chip(_runtime_label(o)) for o in others])
 
 
 def b_plot_redacted_to_movie(m, lib):
@@ -358,9 +329,7 @@ def b_plot_redacted_to_movie(m, lib):
     if words == 0 or redacted == 0 or redacted / words > 0.30:
         return None
     d = lib.movie_distractors(m, "genre_and_decade", 3)
-    if len(d) < 3:
-        return None
-    return {"stem": _text_stem(text), **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(_text_stem(text), _poster(m), [_poster(x) for x in d])
 
 
 def b_actor_filmography_multi(m, lib):
@@ -404,9 +373,7 @@ def b_writer_to_movie(m, lib):
     writer = writers[0]
     exclude = [x["key"] for x in lib.writer_movies.get(writer["name"], [])]
     d = lib.movie_distractors(m, "genre_adjacent", 3, exclude=exclude)
-    if len(d) < 3:
-        return None
-    return {"stem": _text_stem(f"Drehbuch: {writer['name']}"), **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(_text_stem(f"Drehbuch: {writer['name']}"), _poster(m), [_poster(x) for x in d])
 
 
 def b_two_actors_to_shared(m, lib):
@@ -429,12 +396,11 @@ def b_two_actors_to_shared(m, lib):
         if len(distract) == 3:
             break
     if len(distract) < 3:
-        distract += lib.movie_distractors(m, "genre_adjacent", 3 - len(distract), exclude=[d["key"] for d in distract])
-    if len(distract) < 3:
-        return None
+        taken = both | {d["key"] for d in distract}
+        distract += lib.movie_distractors(m, "genre_adjacent", 3 - len(distract), exclude=taken)
     stem = _text_stem(f"{a1['name']} & {a2['name']}")
-    return {"stem": stem, "actor_name": a1.get("name"),
-            **_single(_movie_art_option(m), [_movie_art_option(x) for x in distract])}
+    return _question(stem, _movie_art_option(m), [_movie_art_option(x) for x in distract],
+                     actor_name=a1.get("name"))
 
 
 def b_collection_member(m, lib):
@@ -445,8 +411,6 @@ def b_collection_member(m, lib):
     member_objs = lib.collection_movies.get(col, [])
     members = [x["key"] for x in member_objs]
     d = lib.movie_distractors(m, "genre_adjacent", 3, exclude=members)
-    if len(d) < 3:
-        return None
     # Show a sibling's still/backdrop (landscape), not the series name — the name would be the answer.
     # _movie_art_stem tags the kind (16/9 backdrop, else 2/3 poster) so the frontend never forces it
     # into a 2:3 box.
@@ -455,7 +419,7 @@ def b_collection_member(m, lib):
         stem = _movie_art_stem(random.choice(siblings))
     else:
         stem = _text_stem(f"Reihe: ████ ({len(member_objs)} Filme)")
-    return {"stem": stem, **_single(_poster(m), [_poster(x) for x in d])}
+    return _question(stem, _poster(m), [_poster(x) for x in d])
 
 
 @dataclass
@@ -497,7 +461,7 @@ def _pool(*tokens):
             elif tok == "tagline":
                 out = [m for m in out if (m.get("tagline") or "").strip()]
             else:
-                out = [m for m in out if m.get(tok)]
+                out = [m for m in out if m.get(tok) or m.get(tok) == 0]  # FSK 0 is a value
         return out
     return picker
 

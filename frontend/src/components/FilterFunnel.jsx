@@ -111,6 +111,7 @@ export default function FilterFunnel({ stages, total, onOpenStage, onResetStage 
     onMouseLeave: hideSoon,
     onTouchStart: () => startPress(stage, i, kind),
     onTouchEnd: endPress,
+    onTouchCancel: endPress, // the browser took the touch over for scrolling
   });
   // A long-press (which opened the tooltip) must not also fire the tap action.
   const guarded = (fn) => () => { if (!suppressRef.current) fn(); };

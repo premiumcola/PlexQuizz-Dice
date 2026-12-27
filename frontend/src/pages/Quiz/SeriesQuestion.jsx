@@ -118,7 +118,9 @@ export default function SeriesQuestion({ show, soundOn = true, paused = false, o
       const ans = await answerSeriesGuess(show.ratingKey, guess.trim());
       if (ans.correct && ans.reveal) resolveCorrect(ans.reveal);
       else resolveWrong();
-    } catch { resolveWrong(); }
+    } catch (e) {
+      if (e.status) resolveWrong(); // no status = offline → the guess stays, try again
+    }
   };
 
   // Hint 1 fades in the (very blurred) poster only; letters start at hint 2 and accumulate.
@@ -152,6 +154,7 @@ export default function SeriesQuestion({ show, soundOn = true, paused = false, o
         playsInline
         preload="auto"
         onTimeUpdate={(e) => { const a = e.currentTarget; if (a.duration) setProgress(a.currentTime / a.duration); }}
+        onPause={() => setPlaying(false)} // also when iOS interrupts playback
         onEnded={() => setPlaying(false)}
       />
 

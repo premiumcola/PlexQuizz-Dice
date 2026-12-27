@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -12,14 +13,15 @@ logger = logging.getLogger(__name__)
 def atomic_write_json(path: str, data: Any, **dump_kwargs: Any) -> bool:
     """Write ``data`` as JSON to ``path`` atomically.
 
-    Serializes to ``<path>.tmp``, flushes and fsyncs it, then ``os.replace``s it
+    Serializes to a temp file unique to this writer (threads may save the same
+    path at once), flushes and fsyncs it, then ``os.replace``s it
     over ``path`` — an atomic rename on POSIX, so a reader sees either the old
     file or the complete new one, never a half-written one. On any failure the
     existing file is left untouched and the function returns ``False`` so a bad
     write never destroys good data.
     """
     directory = os.path.dirname(path) or "."
-    tmp_path = f"{path}.tmp"
+    tmp_path = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         os.makedirs(directory, exist_ok=True)
         with open(tmp_path, "w", encoding="utf-8") as fh:
@@ -30,11 +32,12 @@ def atomic_write_json(path: str, data: Any, **dump_kwargs: Any) -> bool:
         return True
     except OSError as exc:
         logger.error("Atomic write to %s failed, keeping existing file: %s", path, exc)
+        return False
+    finally:
         try:
-            os.remove(tmp_path)
+            os.remove(tmp_path)  # only still there when the write failed
         except OSError:
             pass
-        return False
 
 
 def read_json(path: str, default: Any = None) -> Any:

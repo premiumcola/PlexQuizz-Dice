@@ -7,6 +7,7 @@ from urllib.parse import urljoin
 import requests
 from flask import Blueprint, Response, jsonify, request
 
+from plex_client import api_base, redact
 from services import library_cache, plex_client, settings_store
 
 logger = logging.getLogger(__name__)
@@ -23,9 +24,10 @@ def get_library():
         try:
             library_cache.refresh(plex_client, settings_store)
             movies = library_cache.movies()
-            library_cache.start_enrichment(plex_client, settings_store)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Auto-refresh on empty library failed: %s", exc)
+    # No-op when complete or running; resumes an enrichment that a Plex outage cut short.
+    library_cache.start_enrichment(plex_client, settings_store)
     return jsonify(
         {
             "movies": movies,
@@ -57,19 +59,21 @@ def refresh_library():
 def proxy_plex_image(path: str):
     """Proxy a Plex image path with the server token attached, so the token never reaches the
     browser. Returns a Flask image Response, or a JSON error tuple (400/502/upstream status).
-    Shared by the library thumb route and the token-hidden quiz cover/art endpoints."""
+    ``path`` may also be a full plex.tv static URL (actor portraits), fetched without the token.
+    Shared by the library/person thumb routes and the token-hidden quiz cover/art endpoints."""
     plex = settings_store.get("plex")
-    url, token = plex.get("url"), plex.get("token")
-    if not url or not token:
-        return jsonify({"error": "plex not configured"}), 400
-
-    target = urljoin(url.rstrip("/") + "/", path.lstrip("/"))
+    token = plex.get("token") or ""
+    if path.startswith(("http://", "https://")):
+        target, params = path, None
+    else:
+        base = api_base(plex)
+        if not base or not token:
+            return jsonify({"error": "plex not configured"}), 400
+        target, params = urljoin(base + "/", path.lstrip("/")), {"X-Plex-Token": token}
     try:
-        upstream = requests.get(
-            target, params={"X-Plex-Token": token}, timeout=_THUMB_TIMEOUT, verify=False
-        )
+        upstream = requests.get(target, params=params, timeout=_THUMB_TIMEOUT, verify=False)
     except requests.RequestException as exc:
-        logger.warning("Thumb proxy request failed: %s", exc)
+        logger.warning("Thumb proxy request failed: %s", redact(str(exc), token))
         return jsonify({"error": "upstream error"}), 502
 
     if upstream.status_code != 200:

@@ -7,12 +7,9 @@ quizzes — import it, never re-implement.
 """
 from __future__ import annotations
 
-import logging
 import re
 import unicodedata
 from typing import Set
-
-logger = logging.getLogger(__name__)
 
 # Leading articles dropped during normalisation (de / en / fr / es / it).
 _ARTICLES = {"der", "die", "das", "the", "a", "an", "le", "la", "el", "il", "ein", "eine"}
@@ -27,7 +24,7 @@ _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
 
 
 def threshold_for(difficulty: str) -> float:
-    """Accept threshold for a difficulty label (unknown -> the default 0.80)."""
+    """Accept threshold for a difficulty label (unknown -> the default)."""
     return _THRESHOLDS.get((difficulty or "").strip().lower(), DEFAULT_THRESHOLD)
 
 
@@ -38,9 +35,11 @@ def normalize(title: str) -> str:
     text = unicodedata.normalize("NFD", title)
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")  # strip accents
     text = _PUNCT_RE.sub(" ", text.lower())
-    text = _YEAR_RE.sub("", text.strip())  # trailing 4-digit year
+    text = text.strip()
+    # Trailing 4-digit year, unless it IS the title ("1917", "2012").
+    text = _YEAR_RE.sub("", text) or text
     tokens = [t for t in text.split() if t]
-    while tokens and tokens[0] in _ARTICLES:
+    while len(tokens) > 1 and tokens[0] in _ARTICLES:
         tokens.pop(0)
     return " ".join(tokens)
 

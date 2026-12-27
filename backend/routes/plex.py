@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import urljoin
 
-import requests
-from flask import Blueprint, Response, jsonify
+from flask import Blueprint, jsonify
 
 from plex_client import _lan_link_base
+from routes.library import proxy_plex_image
 from services import library_cache, plex_client, settings_store
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("plex", __name__, url_prefix="/api/plex")
-
-_THUMB_TIMEOUT = 15
 
 
 @bp.get("/connection-info")
@@ -43,27 +40,4 @@ def person_thumb(kind: str, key: str):
     raw = library_cache.person_thumb_raw(key)
     if not raw:
         return jsonify({"error": "not found"}), 404
-
-    plex = settings_store.get("plex")
-    url, token = plex.get("url"), plex.get("token")
-    try:
-        if raw.startswith("http://") or raw.startswith("https://"):
-            upstream = requests.get(raw, timeout=_THUMB_TIMEOUT, verify=False)
-        else:
-            if not url or not token:
-                return jsonify({"error": "plex not configured"}), 400
-            target = urljoin(url.rstrip("/") + "/", raw.lstrip("/"))
-            upstream = requests.get(
-                target, params={"X-Plex-Token": token}, timeout=_THUMB_TIMEOUT, verify=False
-            )
-    except requests.RequestException as exc:
-        logger.warning("Actor thumb proxy failed: %s", exc)
-        return jsonify({"error": "upstream error"}), 502
-
-    if upstream.status_code != 200:
-        return jsonify({"error": "upstream status"}), upstream.status_code
-    return Response(
-        upstream.content,
-        content_type=upstream.headers.get("Content-Type", "image/jpeg"),
-        headers={"Cache-Control": "public, max-age=86400"},
-    )
+    return proxy_plex_image(raw)
