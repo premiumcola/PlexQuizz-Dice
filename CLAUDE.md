@@ -141,8 +141,8 @@ Flow after changes:
    Dockerfile and pushes `ghcr.io/premiumcola/plexquizz-dice`
    tagged `:latest` and `:<commit-sha>`.
 5. Watchtower on the Unraid server pulls the new `:latest` and recreates the
-   `plexdice` container, but only every 6 hours (`15 */6 * * *`). To see a
-   change sooner, Roman runs the pull one-liner on the host.
+   `plexdice` container. Its own instance `watchtower-plexdice` (devBox repo,
+   scope `plexdice`) checks every 5 minutes.
 
 The live container belongs to the `plexinema` stack in the devBox repo
 (`~/projects/devbox/plexinema/docker-compose.yml`, data in
