@@ -138,11 +138,14 @@ Flow after changes:
 4. The GitHub Action (`.github/workflows/deploy.yml`) builds the
    Dockerfile and pushes `ghcr.io/premiumcola/plexquizz-dice`
    tagged `:latest` and `:<commit-sha>`.
-5. Watchtower on the Unraid server detects the new `:latest`,
-   pulls it, and recreates the `plexdice` container automatically.
+5. Watchtower on the Unraid server pulls the new `:latest` and recreates the
+   `plexdice` container, but only every 6 hours (`15 */6 * * *`). To see a
+   change sooner, Roman runs the pull one-liner on the host.
 
-The Unraid stack runs from `docker-compose.unraid.yml` (pulls the
-GHCR image; does not build).
+The live container belongs to the `plexinema` stack in the devBox repo
+(`~/projects/devbox/plexinema/docker-compose.yml`, data in
+`/mnt/user/appdata/PlexDice`). `docker-compose.unraid.yml` here is outdated:
+wrong data path and a second Watchtower. Never deploy from it.
 
 ## Repo structure
 
@@ -175,7 +178,7 @@ plexdice/
 └── frontend/
     ├── src/
     │   ├── pages/Dice.jsx        # ported from reference/filmwuerfel-original.jsx
-    │   ├── pages/Settings.jsx    # Seerr-style, see reference/seerr-settings.png
+    │   ├── pages/Settings/       # Seerr-style, see reference/seerr-settings.png
     │   ├── pages/Stats/          # wishes + viewing statistics
     │   ├── pages/Quiz/           # quiz flow (setup → play → result → review)
     │   └── components/           # AppHeader, filter panels, icons, …
