@@ -93,46 +93,75 @@ function TimeCard({ data }) {
   );
 }
 
-const polar = (hour, r) => {
-  const a = (hour / 24) * 2 * Math.PI - Math.PI / 2;
+const INNER = 38;
+const OUTER = 82;
+
+const polar = (turn, r) => {
+  const a = turn * 2 * Math.PI - Math.PI / 2;
   return [100 + r * Math.cos(a), 100 + r * Math.sin(a)];
 };
+const xy = (turn, r) => polar(turn, r).map((v) => v.toFixed(2)).join(' ');
 
-function Spoke({ hour, from, to, color, width = 7.5 }) {
-  const [x1, y1] = polar(hour + 0.5, from);
-  const [x2, y2] = polar(hour + 0.5, to);
-  return <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={width} />;
+// Ring segment between two angles (in turns) and two radii.
+function wedge(from, to, r1, r2) {
+  return `M${xy(from, r1)} L${xy(from, r2)} A${r2} ${r2} 0 0 1 ${xy(to, r2)} L${xy(to, r1)} A${r1} ${r1} 0 0 0 ${xy(from, r1)}Z`;
 }
 
-// 24-hour dial: midnight on top, each spoke is the time watched in that hour, films inside and
-// series outside. The light outline is the average rhythm of the other users.
+// Closed soft curve through the points (Catmull-Rom as Béziers).
+function softRing(points) {
+  const n = points.length;
+  const at = (i) => points[(i + n) % n];
+  const part = (i) => {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const c1 = p1.map((v, k) => (v + (p2[k] - p0[k]) / 6).toFixed(2));
+    const c2 = p2.map((v, k) => (v - (p3[k] - p1[k]) / 6).toFixed(2));
+    return `C${c1.join(' ')} ${c2.join(' ')} ${p2.map((v) => v.toFixed(2)).join(' ')}`;
+  };
+  return `M${points[0].map((v) => v.toFixed(2)).join(' ')} ${points.map((_, i) => part(i)).join(' ')}Z`;
+}
+
+// 24-hour dial, clockwise from midnight on top. Hours nobody watches shrink to slivers and busy
+// ones get the room; length is compressed the same way (square root), so quiet hours stay visible.
+// Films sit inside, series outside; the light curve is the average rhythm of the other users.
 function ClockCard({ data }) {
   const { movie, show } = data.hours;
   const sums = movie.map((m, h) => m + show[h]);
-  const total = sums.reduce((a, b) => a + b, 0);
+  const total = sums.reduce((x, y) => x + y, 0);
   const others = data.compare?.hours;
   const max = Math.max(...sums.map((s) => s / total), ...(others || []));
-  const length = (minutes) => (minutes / total / max) * 40;
+  const level = (share) => Math.sqrt(share / max);
+  const widths = sums.map((s, h) => 0.12 + level(Math.max(s / total, others?.[h] || 0)));
+  const all = widths.reduce((x, y) => x + y, 0);
+  const edges = widths.reduce((acc, w) => [...acc, acc[acc.length - 1] + w / all], [0]);
   const type = TYPES[data.viewer_type];
-  const outline = others?.map((share, h) => polar(h + 0.5, 40 + (share / max) * 40).map((v) => v.toFixed(1)).join(','));
+  // Label an hour only where the previous label leaves room; midnight is always named.
+  const labels = [0];
+  for (let h = 1; h < 24; h += 1) {
+    if (edges[h] - edges[labels[labels.length - 1]] >= 0.07 && 1 - edges[h] >= 0.07) labels.push(h);
+  }
   return (
     <Card title="Uhrzeit" right={<Legend />}>
-      <div className="relative max-w-[280px] mx-auto">
+      <div className="relative max-w-[300px] mx-auto">
         <svg viewBox="0 0 200 200" className="w-full" role="img" aria-label="Geschaute Zeit je Stunde des Tages">
           {sums.map((sum, h) => {
-            const mid = 40 + length(movie[h]);
+            const gap = Math.min(0.0025, (edges[h + 1] - edges[h]) * 0.15);
+            const [from, to] = [edges[h] + gap, edges[h + 1] - gap];
+            const end = INNER + level(sum / total) * (OUTER - INNER);
+            const mid = INNER + (end - INNER) * (sum ? movie[h] / sum : 0);
             return (
               <g key={h}>
                 <title>{`${h}–${h + 1} Uhr: Filme ${hours(movie[h])}, Serien ${hours(show[h])}`}</title>
-                <Spoke hour={h} from={40} to={80} color="#27272a" />
-                {movie[h] > 0 && <Spoke hour={h} from={40} to={mid} color={MOVIE} />}
-                {show[h] > 0 && <Spoke hour={h} from={mid + (movie[h] > 0 ? 1 : 0)} to={Math.max(mid + 1.5, 40 + length(sum))} color={SHOW} />}
+                <path d={wedge(from, to, INNER, OUTER)} fill="#27272a" />
+                {movie[h] > 0 && <path d={wedge(from, to, INNER, mid)} fill={MOVIE} />}
+                {show[h] > 0 && <path d={wedge(from, to, Math.min(mid + (movie[h] > 0 ? 1 : 0), end), end)} fill={SHOW} />}
               </g>
             );
           })}
-          {outline && <polygon points={outline.join(' ')} fill="none" stroke="#e4e4e7" strokeWidth="1.5" strokeLinejoin="round" />}
-          {[0, 6, 12, 18].map((h) => {
-            const [x, y] = polar(h, 92);
+          {others && (
+            <path d={softRing(others.map((share, h) => polar((edges[h] + edges[h + 1]) / 2, INNER + level(share) * (OUTER - INNER))))} fill="none" stroke="#f4f4f5" strokeWidth="1.5" strokeLinejoin="round" />
+          )}
+          {labels.map((h) => {
+            const [x, y] = polar(edges[h], 92);
             return <text key={h} x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize="9" fill="#a1a1aa">{h}</text>;
           })}
         </svg>

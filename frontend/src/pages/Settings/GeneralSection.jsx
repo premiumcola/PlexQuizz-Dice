@@ -32,8 +32,9 @@ export default function GeneralSection({ ui, setUi, setSection, showToast }) {
       <div className="rounded-2xl bg-zinc-900 ring-1 ring-zinc-800 p-4">
         <h3 className="text-sm font-semibold text-zinc-200 mb-1">Startseite</h3>
         <p className="text-xs text-zinc-500 mb-3">Welche Seite öffnen beim Start?</p>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           {[
+            { v: 'stats', label: 'Stats' },
             { v: 'dice', label: 'Würfeln' },
             { v: 'quiz', label: 'Quiz' },
             { v: 'last', label: 'Zuletzt genutzt' },

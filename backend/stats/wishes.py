@@ -19,6 +19,8 @@ from stats.clients import Seerr, ServiceError
 logger = logging.getLogger(__name__)
 
 _TTL = 120
+_WAIT = 10  # seconds to wait for a first load that is already running
+_RETRY_AFTER = 30
 _DAY = 86400
 _DETAILS_MAX_AGE = 7 * _DAY  # running series gain episodes
 _POSTER = "https://image.tmdb.org/t/p/w342"
@@ -143,6 +145,7 @@ class Wishes:
         self._lock = threading.Lock()  # guards the two dicts below, held only briefly
         self._syncing = threading.Lock()
         self._synced = 0.0
+        self._failed: Optional[tuple] = None  # (when, error) of the last failed sync
         stored = read_json(path, {}) or {}
         self._requests: Dict[str, Dict[str, Any]] = stored.get("requests", {})
         self._titles: Dict[str, Dict[str, Any]] = stored.get("titles", {})
@@ -152,13 +155,21 @@ class Wishes:
         client = Seerr(config)
         # One sync at a time. Whoever comes meanwhile gets the previous list instead of waiting;
         # only the very first load has nothing to show yet.
-        if not self._syncing.acquire(blocking=force or not self._requests):
-            return
+        if not self._syncing.acquire(timeout=-1 if force else 0 if self._requests else _WAIT):
+            if self._requests:
+                return
+            raise ServiceError("Seerr wird gerade zum ersten Mal eingelesen – gleich nochmal versuchen")
         try:
             if not force and self._synced and time.monotonic() - self._synced < _TTL:
                 return
-            self._sync(client)
-            self._synced = time.monotonic()
+            if not force and self._failed and time.monotonic() - self._failed[0] < _RETRY_AFTER:
+                raise self._failed[1]
+            try:
+                self._sync(client)
+            except ServiceError as exc:
+                self._failed = (time.monotonic(), exc)
+                raise
+            self._synced, self._failed = time.monotonic(), None
         finally:
             self._syncing.release()
 
@@ -181,6 +192,9 @@ class Wishes:
         with self._lock:
             self._requests, self._titles = requests, titles
         atomic_write_json(self._path, {"requests": requests, "titles": titles}, ensure_ascii=False)
+
+    def known(self) -> bool:
+        return bool(self._requests)
 
     def items(self, plays: List[Dict[str, Any]], user: Optional[str], machine_id: Optional[str]) -> List[Dict[str, Any]]:
         """Wishes of ``user`` (None = everyone), each with its state and link target."""

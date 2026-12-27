@@ -6,10 +6,12 @@ import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
-from stats.clients import Tautulli
+from stats.clients import ServiceError, Tautulli
 
 _TTL = 120
 _PAGE = 5000
+_WAIT = 10  # seconds to wait for a first load that is already running
+_RETRY_AFTER = 30  # a hanging Tautulli must not cost every request its own timeout
 _FULL_RELOAD = 6 * 3600  # notices plays that were deleted in Tautulli
 
 
@@ -45,18 +47,40 @@ class History:
         self._rows: Dict[int, Dict[str, Any]] = {}
         self._loaded = 0.0
         self._full = 0.0
+        self._failed: Optional[tuple] = None  # (when, error) of the last failed fetch
 
     def rows(self, config: Dict[str, Any]) -> List[Dict[str, Any]]:
         """All film and episode plays of all users, oldest first."""
         client = Tautulli(config)
         source = (config.get("url"), config.get("api_key"))
-        with self._lock:
+        if not self._lock.acquire(timeout=_WAIT if source != self._source or not self._full else 0):
+            # Someone else is fetching: known plays do for now, and no thread piles up behind it.
+            if source == self._source and self._full:
+                return self._sorted()
+            raise ServiceError("Tautulli wird gerade eingelesen – gleich nochmal versuchen")
+        try:
             if source != self._source:
-                self._rows, self._loaded, self._source = {}, 0.0, source
-            if time.monotonic() - self._loaded > _TTL or not self._loaded:
-                self._fetch(client)
-                self._loaded = time.monotonic()
-            return sorted(self._rows.values(), key=lambda r: r["at"])
+                self._rows, self._loaded, self._full, self._failed, self._source = {}, 0.0, 0.0, None, source
+            now = time.monotonic()
+            if self._failed and now - self._failed[0] < _RETRY_AFTER:
+                if self._full:
+                    return self._sorted()
+                raise self._failed[1]
+            if not self._loaded or now - self._loaded > _TTL:
+                try:
+                    self._fetch(client)
+                except ServiceError as exc:
+                    self._failed = (time.monotonic(), exc)
+                    if not self._full:
+                        raise
+                else:
+                    self._loaded, self._failed = time.monotonic(), None
+            return self._sorted()
+        finally:
+            self._lock.release()
+
+    def _sorted(self) -> List[Dict[str, Any]]:
+        return sorted(self._rows.values(), key=lambda r: r["at"])
 
     def _fetch(self, client: Tautulli) -> None:
         filters = {}

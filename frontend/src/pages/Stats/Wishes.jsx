@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CircleCheck, CirclePlay, EyeOff, Hourglass, Sparkles } from 'lucide-react';
+import { AlertCircle, CircleCheck, CirclePlay, EyeOff, Hourglass, Sparkles } from 'lucide-react';
 import { Avatar, Card, PlayLink, Poster, shortDays } from './parts';
 
 // Order = the journey of a wish. `ready` leads because it is the reason to open the page.
@@ -169,6 +169,9 @@ export default function Wishes({ data, showUser }) {
   }
   return (
     <div className="space-y-4">
+      {data.notice && (
+        <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />{data.notice}</p>
+      )}
       {carousel && <UpNext items={next} />}
       <StateBar counts={counts} value={filter} onChange={(f) => { setFilter(f); setLimit(PAGE); }} />
       <WaitCard items={items} />

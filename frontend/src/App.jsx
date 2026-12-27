@@ -64,6 +64,7 @@ export default function App() {
   const pathname = usePathname();
   const { user, loading: authLoading, canManage, setUser, refresh: refreshAuth } = useAuth();
   const [needSettings, setNeedSettings] = useState(false);
+  const [launched, setLaunched] = useState(false);
   // Which settings sub-section is shown — lifted out of Settings.jsx so the top nav drives it.
   const [settingsSection, setSettingsSection] = useState('plex');
   const tab = activeTab(pathname);
@@ -88,22 +89,25 @@ export default function App() {
           if (!window.location.pathname.startsWith('/settings')) navigate('/settings');
           return;
         }
-        if (window.location.pathname === '/') {
+        // A link to one film (/?movie=…) is a destination of its own.
+        if (window.location.pathname === '/' && !window.location.search) {
           const dest = homePath();
           if (dest !== '/') navigate(dest, { replace: true });
         }
       } catch {
         setNeedSettings(true);
+      } finally {
+        setLaunched(true);
       }
     })();
   }, []);
 
-  // Remember the last content tab so "Zuletzt genutzt" can restore it next launch.
+  // Remember the last content tab (once the launch redirect has read the previous one) so "Zuletzt genutzt" can restore it next launch.
   useEffect(() => {
-    if (tab !== 'settings') {
+    if (launched && tab !== 'settings') {
       try { localStorage.setItem('plexdice:lastTab', tab); } catch { /* storage unavailable */ }
     }
-  }, [tab]);
+  }, [tab, launched]);
 
   const handleNeedSettings = useCallback(() => {
     setNeedSettings(true);

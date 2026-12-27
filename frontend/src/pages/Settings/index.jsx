@@ -6,6 +6,7 @@ import GeneralSection from './GeneralSection';
 import PlexSection from './PlexSection';
 import LibrariesSection from './LibrariesSection';
 import QuizSection from './QuizSection';
+import ServicesPanel from '../../components/ServicesPanel';
 import AboutSection from './AboutSection';
 
 export default function Settings({ onConnected, section = 'plex', setSection }) {
@@ -77,6 +78,7 @@ export default function Settings({ onConnected, section = 'plex', setSection }) 
           <GeneralSection ui={ui} setUi={setUi} setSection={setSection} showToast={showToast} />
         )}
         {loaded && section === 'plex' && <PlexSection plex={plex} copyText={copyText} />}
+        {loaded && section === 'dienste' && <ServicesPanel />}
         {loaded && section === 'bibliotheken' && <LibrariesSection plex={plex} />}
         {loaded && section === 'quiz' && <QuizSection />}
         {loaded && section === 'ueber' && <AboutSection copyText={copyText} />}

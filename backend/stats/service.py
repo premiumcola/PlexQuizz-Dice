@@ -78,13 +78,26 @@ def viewing(user: Optional[str], days: int) -> Dict[str, Any]:
 
 
 def wishes(user: Optional[str]) -> Dict[str, Any]:
-    _wishes.sync(_config("seerr"))
-    items = _wishes.items(_history.rows(_config("tautulli")), user, machine_id())
+    config = _config("seerr")
+    notice = None
+    try:
+        _wishes.sync(config)
+    except ServiceError as exc:
+        # The stored list outlives an outage, but not a disconnected Seerr.
+        if not _wishes.known() or not config.get("api_key"):
+            raise
+        notice = str(exc)
+    try:
+        plays = _history.rows(_config("tautulli"))
+    except ServiceError as exc:
+        plays = []
+        notice = f"{exc} – ohne Seh-Status"
+    items = _wishes.items(plays, user, machine_id())
     if user is None:
         people = {u["id"]: u for u in users()}
         for item in items:
             item["user"] = people.get(item["user_id"])
-    return {"items": items}
+    return {"items": items, "notice": notice}
 
 
 def _sync_loop() -> None:
