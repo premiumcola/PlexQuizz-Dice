@@ -3,6 +3,7 @@ import { ArrowLeft, Check, X, Clock, Loader2, Minus, Film } from 'lucide-react';
 import { navigate } from '../../router';
 import { quizRound } from '../../api';
 import { MODE_LABEL, connectionKey, fmt } from './util';
+import QuizNotice from './QuizNotice';
 
 function learningBadge(attempts) {
   if (!attempts || attempts.length < 2) return null;
@@ -133,12 +134,7 @@ export default function QuizReview({ roundId }) {
   }, [roundId]);
 
   if (error) {
-    return (
-      <div className="min-h-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-zinc-400">Runde nicht gefunden.</p>
-        <button type="button" onClick={() => navigate('/quiz')} className="px-5 py-3 rounded-xl bg-amber-400 text-zinc-950 font-semibold">Zum Quiz</button>
-      </div>
-    );
+    return <QuizNotice text="Runde nicht gefunden." action="Zum Quiz" />;
   }
   if (!record) {
     return (

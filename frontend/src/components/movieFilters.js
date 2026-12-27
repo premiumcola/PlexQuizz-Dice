@@ -28,7 +28,7 @@ export function genreSummary(groups) {
 
 // One pipeline of ACTIVE filter stages (a stage is active only when it differs from the library
 // bounds). Each stage carries a movie predicate for client-side filtering plus funnel metadata.
-export function buildFilterStages(s, bounds) {
+function buildFilterStages(s, bounds) {
   const effYearMin = s.yearMin ?? bounds.min;
   const effYearMax = s.yearMax ?? bounds.max;
   const fmtRating = (v) => v.toFixed(1).replace('.', ',');
@@ -77,7 +77,7 @@ export function buildFilterStages(s, bounds) {
 
 // A JSON-serialisable filter spec for the backend — only the ACTIVE dimensions, so an untouched
 // filter never restricts the round (matches the dice "active stage only" semantics).
-export function buildCriteria(s, bounds) {
+function buildCriteria(s, bounds) {
   const ids = new Set(buildFilterStages(s, bounds).map((st) => st.id));
   const effYearMin = s.yearMin ?? bounds.min;
   const effYearMax = s.yearMax ?? bounds.max;
@@ -91,8 +91,8 @@ export function buildCriteria(s, bounds) {
   return c;
 }
 
-// State hook for callers that don't already manage the filter state (the quiz). The dice page keeps
-// its own state + prefs and only reuses buildFilterStages/MovieFilterPanel.
+// The filter state, shared by the dice page (which adds persistence) and the quiz pre-filter. The
+// returned object goes to MovieFilterPanel as is.
 export function useMovieFilters(movies) {
   const [genreGroups, setGenreGroups] = useState([]);
   const [yearMin, setYearMin] = useState(null);
@@ -164,6 +164,6 @@ export function useMovieFilters(movies) {
     ratingMin, ratingMax, setRatingMin, setRatingMax,
     watched, setWatched,
     yearBounds, allGenres, effYearMin, effYearMax,
-    filtered, activeFilterCount: activeStages.length, criteria, reset,
+    activeStages, filtered, activeFilterCount: activeStages.length, criteria, reset,
   };
 }

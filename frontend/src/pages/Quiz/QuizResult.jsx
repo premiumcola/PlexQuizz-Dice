@@ -3,7 +3,8 @@ import { Loader2, Save, Trophy, TrendingUp, AlertTriangle, Clock, Check, RotateC
 import { navigate } from '../../router';
 import { quizComplete, quizAbandon, quizHistory, quizRound, quizUploadPhoto, quizSubmitScore, quizPersistRound, quizDeleteRound } from '../../api';
 import { loadResults, loadRound, clearRound } from './store';
-import { MODE_LABEL, fmt, scoreRank } from './util';
+import { MODE_LABEL, fmt, mmss, scoreRank } from './util';
+import QuizNotice from './QuizNotice';
 
 function Confetti() {
   const bits = useMemo(
@@ -39,10 +40,6 @@ function Confetti() {
   );
 }
 
-const mmss = (secs) => {
-  const s = Math.max(0, Math.round(secs || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-};
 const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
 
 // Assemble a sessionless (Sound / Serien / Mixed) round into the history-record shape the backend
@@ -119,12 +116,7 @@ export default function QuizResult({ roundId }) {
   }, [results, roundId]);
 
   if (!results) {
-    return (
-      <div className="min-h-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-zinc-400">Kein Rundenergebnis gefunden.</p>
-        <button type="button" onClick={() => navigate('/quiz')} className="px-5 py-3 rounded-xl bg-amber-400 text-zinc-950 font-semibold">Zum Quiz</button>
-      </div>
-    );
+    return <QuizNotice text="Kein Rundenergebnis gefunden." action="Zum Quiz" />;
   }
 
   const answers = results.answers || [];
@@ -160,12 +152,11 @@ export default function QuizResult({ roundId }) {
 
   // Callout chips
   const chips = [];
-  const otherScores = history.filter((r) => r.id !== roundId).map((r) => r.score || 0);
+  const otherScores = rivalRounds.map((r) => r.score || 0);
   if (otherScores.length === 0 || results.score >= Math.max(...otherScores)) {
     chips.push({ icon: <Trophy className="w-4 h-4" />, text: 'Beste Runde bisher!', tone: 'amber' });
   }
-  const prev = [...history]
-    .filter((r) => r.id !== roundId)
+  const prev = [...rivalRounds]
     .sort((a, b) => (b.finished_at || '').localeCompare(a.finished_at || ''))[0];
   if (prev && prev.size) {
     const prevAcc = (prev.score || 0) / (prev.size * 100);

@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Timer, Check, X, Pause, Play, RotateCcw, LogOut, MousePointerClick, User } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Timer, Check, X, Pause, Play, RotateCcw, LogOut, MousePointerClick } from 'lucide-react';
 import { navigate } from '../../router';
 import { quizAnswer, quizAbandon, quizState } from '../../api';
 import { loadRound, saveResults, clearRound } from './store';
-import { MODE_PROMPT, MODE_CATEGORY, STEM_IS_PERSON, OPTIONS_ARE_PERSONS, OPTIONS_BLUR_NAME_BANDS, ANSWER_IS_MOVIE, panelOnRight, fmt } from './util';
+import { MODE_PROMPT, STEM_IS_PERSON, OPTIONS_ARE_PERSONS, panelOnRight, fmt, mmss } from './util';
+import QuizNotice from './QuizNotice';
 import Fireworks from '../../components/Fireworks';
-import DifficultyIcon from '../../components/DifficultyIcon';
 import { usePrefs } from '../../usePrefs';
+import { useWakeLock } from '../../lib/useWakeLock';
 import { initAudio, playSound, preloadSounds, setSoundEnabled } from './audio';
+import ChipStrip from './ChipStrip';
+import OptionButton from './OptionButton';
+import SubjectImage from './SubjectImage';
+import { useFitCovers } from './useFitCovers';
 import RadialCountdown from './RadialCountdown';
 import QuizConnect from './QuizConnect';
 import { renderRedactedPlot } from './redact';
 
-// Title→poster question prints the answer title on the cover, so every candidate is blurred while
-// unanswered. Blur radius (px) — strong enough that printed titles are illegible, while artwork and
-// colours stay distinguishable. Easy to tune: raise for more obscurity, lower for less.
-const GIVEAWAY_BLUR_PX = 7;
 const RETRY_MS = 2000; // between attempts to deliver an answer
 
 function basePoints(timeMs) {
@@ -23,12 +24,6 @@ function basePoints(timeMs) {
   if (timeMs <= 10000) return 80;
   if (timeMs <= 15000) return 60;
   return 0;
-}
-
-function mmss(secs) {
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 // A short text stem (a "pill" — the "A & B" two-stars line, "Drehbuch: <name>", …)
@@ -46,291 +41,6 @@ function stemIsShortText(q) {
   if (PILL_MODES.has(q.mode)) return true;
   // Belt-and-braces: any TEXT stem under 60 chars counts as a pill.
   return text.length <= 60;
-}
-
-// Auto-fit the answer covers. Measures the option area and picks the column count + cover width that
-// makes every cover as large as possible while ALL of them stay fully visible without scrolling (any
-// count, any viewport). `aspect` (width/height) is the cover shape — 2/3 for posters, 1 for square
-// person photos — so cells match it exactly and object-cover neither stretches nor crops. A
-// ResizeObserver re-fits on rotate / resize / question change.
-function useFitCovers(count, ref, enabled, aspect = 2 / 3, gap = 12) {
-  const [fit, setFit] = useState({ cols: 1, coverW: 0, gap });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!enabled || !count || !el) return undefined;
-    const compute = () => {
-      const W = el.clientWidth;
-      const H = el.clientHeight;
-      if (!W || !H) return;
-      let best = { cols: 1, coverW: 0, gap };
-      for (let c = 1; c <= count; c += 1) {
-        const r = Math.ceil(count / c);
-        const cellW = (W - (c - 1) * gap) / c;
-        const cellH = (H - (r - 1) * gap) / r;
-        if (cellW > 0 && cellH > 0) {
-          const coverW = Math.min(cellW, cellH * aspect);
-          if (coverW > best.coverW) best = { cols: c, coverW, gap };
-        }
-      }
-      best.coverW = Math.floor(best.coverW);
-      setFit((prev) => (prev.cols === best.cols && Math.abs(prev.coverW - best.coverW) < 1 ? prev : best));
-    };
-    compute();
-    const ro = new ResizeObserver(compute);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [count, ref, enabled, aspect, gap]);
-  return fit;
-}
-
-// THE single subject-image renderer for every question. Routes strictly by image KIND via `aspect`:
-// a still/backdrop (16/9) ALWAYS lands in a landscape container, a poster in 2:3, a person photo in
-// 1:1 — a still can never be forced into a 2:3 box (the recurring bug). object-cover → never
-// distorted. cover_to_title gets the heavy blur + one sharp window (lifted on a correct answer).
-// `className` carries sizing + decoration; extra overlays (e.g. a name) go in children.
-function SubjectImage({ content, aspect, mode, revealCorrect = false, className = '', children }) {
-  const aspectClass = aspect === '16/9' ? 'aspect-[16/9]' : aspect === '1/1' ? 'aspect-square' : 'aspect-[2/3]';
-  const person = STEM_IS_PERSON.has(mode);
-  const blurred = mode === 'cover_to_title' && !revealCorrect;
-  return (
-    <div className={`relative ${aspectClass} rounded-2xl overflow-hidden ${className}`}>
-      {content ? (
-        <img
-          src={content}
-          alt=""
-          className={`w-full h-full object-cover ${person ? 'object-top' : 'object-center'}`}
-          style={blurred ? { filter: 'blur(18px) brightness(0.85) saturate(1.15)', transform: 'scale(1.04)' } : undefined}
-        />
-      ) : (
-        <div className="absolute inset-0 bg-zinc-800 flex items-center justify-center"><User className="w-1/3 h-1/3 text-zinc-600" /></div>
-      )}
-      {blurred && (
-        <img
-          src={content}
-          alt=""
-          aria-hidden="true"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-          style={{ transform: 'scale(1.04)', clipPath: 'circle(16% at 58% 42%)', WebkitClipPath: 'circle(16% at 58% 42%)' }}
-        />
-      )}
-      {children}
-    </div>
-  );
-}
-
-// Dark-Panel option. Unselected = zinc; selected (not locked) = amber outline;
-// reveal = emerald (correct) / rose (wrong chosen).
-function OptionButton({ option, mode, fill, selected, locked, reveal, revealCorrect, onTap, hint, btnRef, flash, coverWidth }) {
-  let cls = 'border-2 border-zinc-700 bg-zinc-800/60 text-zinc-100';
-  let anim;
-  if (!locked && selected) {
-    // Selection: an accent (#f5a623) border drawn INSIDE the cell (border-box → never wider than
-    // the cell) plus an accent fill and a soft glow for elevation. NO scale transform — a zoom would
-    // push the card past its grid cell and the overflow-hidden option area would clip the poster top
-    // and the "Nochmal tippen" hint (the reported bug). Border width stays constant across states so
-    // the poster never reflows.
-    cls = 'border-[3px] border-[#f5a623] bg-[#f5a623]/25 text-amber-100 shadow-[0_0_12px_rgba(245,166,35,0.45)]';
-  }
-  if (locked && reveal) {
-    const isCorrect = reveal.correctIds.includes(option.id);
-    const isChosen = reveal.chosenIds.has(option.id);
-    if (isCorrect) {
-      cls = 'border-2 border-emerald-400 bg-emerald-500/20 text-zinc-100';
-      if (isChosen) anim = 'pfCorrect 0.4s ease';
-    } else if (isChosen) {
-      cls = 'border-2 border-rose-500 bg-rose-500/20 text-zinc-100';
-      anim = 'pfWrong 0.3s ease';
-    } else {
-      cls = 'border-2 border-zinc-700 bg-zinc-800/60 text-zinc-100 opacity-50';
-    }
-  }
-  const isImage = option.kind === 'image';
-  // The film title is the hidden answer only for ANSWER_IS_MOVIE modes → reveal it on the CORRECT
-  // cover (never for attribute/person modes, where the title is the visible subject).
-  const isCorrectOption = !!(locked && reveal && reveal.correctIds.includes(option.id));
-  const titleReveal = isImage && revealCorrect && isCorrectOption && ANSWER_IS_MOVIE.has(mode);
-  // Image options sit in a measured 2:3 grid cell (useFitCovers sizes the column to coverWidth): the
-  // button fills that column and an aspect-[2/3] box, so object-cover shows the WHOLE poster with no
-  // stretch and no crop. (Fallback w-full h-full covers a cell with no measured width.) The
-  // title→poster question gives the answer away (the title is printed on the cover), so blur every
-  // candidate while unanswered; the blur lifts on reveal. Other image questions (e.g. actor→movie)
-  // stay sharp — the posters ARE the answer.
-  // Render each option by its image KIND so nothing is distorted: landscape stills 16:9, person
-  // portraits 1:1 (square), movie posters 2:3. object-cover fills the matching cell without stretch.
-  const optAspectClass = option.aspect === '16/9' ? 'aspect-[16/9]'
-    : (option.aspect === '1/1' || OPTIONS_ARE_PERSONS.has(mode)) ? 'aspect-square'
-      : 'aspect-[2/3]';
-  const imageBox = coverWidth ? `w-full ${optAspectClass}` : 'w-full h-full';
-  // The blur hides the title printed on the poster; lift it only on a CORRECT answer (a wrong pick
-  // keeps the candidates unspoiled for when they reappear).
-  const blurGiveaway = isImage && mode === 'title_year_to_cover' && !revealCorrect;
-  // Actor→film posters often print the actor's name along the top/bottom edge → blur those bands.
-  const nameBands = isImage && OPTIONS_BLUR_NAME_BANDS.has(mode);
-  // Text options: in a text-only grid they stretch to fill the cell (big, centered);
-  // otherwise (a rare text fallback among images) they stay compact and left-aligned.
-  const textBox = fill
-    ? 'h-full p-4 md:p-6 flex flex-col items-center justify-center text-center'
-    : 'min-h-[64px] p-3 md:p-4 flex flex-col justify-center text-left';
-  return (
-    <button
-      ref={btnRef}
-      type="button"
-      disabled={locked}
-      onClick={() => onTap(option.id)}
-      style={{ animation: anim || 'none' }}
-      className={`relative rounded-2xl overflow-hidden ${cls} transition-all duration-[120ms] ease-out active:scale-[0.97] disabled:active:scale-100 ${isImage ? imageBox : textBox} ${flash ? 'animate-quizCardFlash' : ''}`}
-    >
-      {isImage ? (
-        <>
-          {option.content ? (
-            <img
-              src={option.content}
-              alt=""
-              className={`absolute inset-0 w-full h-full object-cover ${OPTIONS_ARE_PERSONS.has(mode) ? 'object-top' : 'object-center'}`}
-              style={{
-                filter: blurGiveaway ? `blur(${GIVEAWAY_BLUR_PX}px)` : 'none',
-                transform: blurGiveaway ? 'scale(1.06)' : 'none',
-                transition: 'filter 0.3s ease, transform 0.3s ease',
-              }}
-            />
-          ) : (
-            // Graceful fallback — never a blank card. Person options show a neutral avatar icon
-            // (the name label still renders below); the backend already filters photo-less people.
-            <div className="absolute inset-0 bg-zinc-800 flex items-center justify-center">
-              {OPTIONS_ARE_PERSONS.has(mode) && <User className="w-1/3 h-1/3 text-zinc-600" />}
-            </div>
-          )}
-          {nameBands && (
-            <>
-              <div
-                className="absolute inset-x-0 top-0 pointer-events-none"
-                style={{ height: '13%', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', background: 'linear-gradient(to bottom, rgba(9,9,11,0.5), rgba(9,9,11,0))' }}
-              />
-              <div
-                className="absolute inset-x-0 bottom-0 pointer-events-none"
-                style={{ height: '13%', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', background: 'linear-gradient(to top, rgba(9,9,11,0.5), rgba(9,9,11,0))' }}
-              />
-            </>
-          )}
-          {/* Person options always show the name (you pick by name) — single line. */}
-          {OPTIONS_ARE_PERSONS.has(mode) && (
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/90 to-transparent px-2 py-1.5">
-              <div className="text-xs sm:text-sm font-medium text-white truncate">{option.label}</div>
-            </div>
-          )}
-          {/* Reveal-on-correct: the answer film's title overlaid on the CORRECT cover, fit to width
-              and wrapping to at most 2 lines (a hard, no-text-hint round otherwise). */}
-          {titleReveal && (
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/95 via-zinc-950/75 to-transparent px-2 pt-5 pb-1.5">
-              <div className="text-xs sm:text-sm font-semibold text-white text-center leading-tight line-clamp-2">{option.label}</div>
-            </div>
-          )}
-          {selected && !locked && hint && (
-            <div
-              className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 overflow-hidden bg-amber-500/85 px-2 py-1 text-[11px] font-medium text-zinc-950"
-              style={{ maxHeight: '22%', animation: 'pfHintIn 0.15s ease' }}
-            >
-              <MousePointerClick className="w-3 h-3 shrink-0" />
-              <span className="truncate">Nochmal tippen zum Bestätigen</span>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <div className={`font-semibold leading-tight ${fill ? 'text-lg md:text-2xl tabular-nums' : 'text-base sm:text-lg'}`}>{option.content}</div>
-          {option.label && <div className="text-xs text-zinc-400 tabular-nums mt-0.5">{option.label}</div>}
-          {selected && !locked && hint && (
-            <div
-              className="mt-0.5 flex items-center justify-center gap-1 text-[11px] font-medium uppercase tracking-wide text-amber-300/90"
-              style={{ animation: 'pfHintIn 0.15s ease' }}
-            >
-              <MousePointerClick className="w-3 h-3 shrink-0" />
-              Nochmal tippen zum Bestätigen
-            </div>
-          )}
-        </>
-      )}
-    </button>
-  );
-}
-
-// Per-question attempt history for the chip strip, reconstructed from the server status (no new
-// client state): each entry true = right, false = wrong, in attempt order; [] = not yet answered.
-// A resolved question got its LAST attempt right and every earlier attempt wrong; a forced-resolve
-// (skipped after 5 tries) or still-unresolved retry question has only wrong attempts so far.
-function resultDots(st) {
-  if (!st || !st.attempts) return [];
-  if (st.forced_resolve) return Array(st.attempts).fill(false);
-  if (st.resolved) {
-    if (st.first_try_correct) return [true];
-    return [...Array(Math.max(0, st.attempts - 1)).fill(false), true];
-  }
-  return Array(st.attempts).fill(false);
-}
-
-// Flat single-row progress strip. One chip per question encodes: the attempt history (dots, red =
-// wrong / green = right, in chronological order — a re-asked question shows its full sequence), the
-// difficulty (DifficultyIcon above the chip → a difficulty profile across the whole row), and the
-// CURRENT question (a wider accent tile with position, category and a prominent difficulty icon).
-// Horizontally scrollable with the active tile auto-centred when 20 questions overflow one iPhone row.
-function ChipStrip({ questions, statusMap, currentQid }) {
-  const total = questions.length;
-  const currentIndex = questions.findIndex((qq) => qq.id === currentQid);
-  const activeRef = useRef(null);
-
-  // Keep the active tile centred as the quiz advances. block:'nearest' stops it scrolling the page.
-  useEffect(() => {
-    activeRef.current?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-  }, [currentQid]);
-
-  return (
-    <div
-      aria-label="Fragen-Fortschritt"
-      className="quiz-chipstrip shrink-0 flex items-end gap-1.5 overflow-x-auto bg-zinc-900 py-2"
-      style={{ paddingInline: 'max(0.75rem, env(safe-area-inset-left))' }}
-    >
-      {questions.map((qq, i) => {
-        // Questions carry a 1-3 tier; TODO: default to 2 (mittel) if a future question type omits it.
-        const level = Math.max(1, Math.min(3, qq.tier || qq.difficulty || 2));
-        if (qq.id === currentQid) {
-          return (
-            <div
-              key={qq.id}
-              ref={activeRef}
-              aria-current="step"
-              aria-label={`Frage ${currentIndex + 1} von ${total} · ${MODE_CATEGORY[qq.mode] || 'Frage'}`}
-              className="shrink-0 flex flex-col items-center justify-center gap-0.5 rounded-xl bg-[#f5a623] px-3 py-1 text-zinc-950"
-            >
-              <span className="text-[9px] font-bold uppercase tracking-wide leading-none">{MODE_CATEGORY[qq.mode] || 'Frage'}</span>
-              <span className="text-sm font-extrabold tabular-nums leading-none">{currentIndex + 1} / {total}</span>
-              {/* Dark accent: the tile background IS #f5a623, so filled bars must contrast here. */}
-              <DifficultyIcon level={level} accent="#18181b" className="w-9 text-zinc-950" />
-            </div>
-          );
-        }
-        const dots = resultDots(statusMap[qq.id]);
-        return (
-          <div key={qq.id} className="shrink-0 flex flex-col items-center gap-1">
-            <DifficultyIcon level={level} className="w-7 text-zinc-500" />
-            <div className="flex items-center justify-center gap-0.5 rounded-lg bg-zinc-800 px-1.5 min-h-[20px] min-w-[20px]">
-              {dots.length === 0 ? (
-                <span className="w-1.5 h-1.5 rounded-full" style={{ border: '1.5px solid #52525b' }} aria-hidden="true" />
-              ) : (
-                dots.map((ok, di) => (
-                  <span
-                    key={di}
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ background: ok ? '#22c55e' : '#ef4444' }}
-                    aria-hidden="true"
-                  />
-                ))
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 export default function QuizPlay({ roundId }) {
@@ -664,27 +374,7 @@ export default function QuizPlay({ roundId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep the screen on. The browser drops the lock whenever the page is hidden → take it again.
-  useEffect(() => {
-    let lock = null;
-    let alive = true;
-    const acquire = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        lock = await navigator.wakeLock.request('screen');
-        if (!alive) await lock.release();
-      } catch {
-        /* unsupported or denied */
-      }
-    };
-    acquire();
-    document.addEventListener('visibilitychange', acquire);
-    return () => {
-      alive = false;
-      document.removeEventListener('visibilitychange', acquire);
-      lock?.release().catch(() => {});
-    };
-  }, []);
+  useWakeLock();
 
   const doPause = useCallback(() => {
     pauseRemainRef.current = remaining;
@@ -717,14 +407,7 @@ export default function QuizPlay({ roundId }) {
   }, []);
 
   if (!round || !q) {
-    return (
-      <div className="min-h-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-zinc-400">Runde nicht gefunden (oder Server neu gestartet).</p>
-        <button type="button" onClick={() => navigate('/quiz')} className="px-5 py-3 rounded-xl bg-amber-400 text-zinc-950 font-semibold">
-          Zurück zum Quiz
-        </button>
-      </div>
-    );
+    return <QuizNotice text="Runde nicht gefunden (oder Server neu gestartet)." action="Zurück zum Quiz" />;
   }
 
   const stem = q.stem || {};
@@ -952,7 +635,7 @@ export default function QuizPlay({ roundId }) {
           rounds it fills the screen and hosts the matching columns + Prüfen button (QuizConnect). */}
       <div className={`flex flex-col w-full bg-zinc-950 text-zinc-100 border-t border-amber-500/50 ${isConnect || compactHeader || shortStage ? 'flex-1 min-h-0' : `h-[45%] ${wantsRight ? 'md:h-full md:w-[38%] md:border-t-0 md:border-l' : ''}`}`}>
         {isConnect ? (
-          <QuizConnect key={visitSeq} question={q} locked={locked} reveal={reveal} onSubmit={(keys) => lockIn(keys)} />
+          <QuizConnect key={visitSeq} question={q} locked={locked} onSubmit={(keys) => lockIn(keys)} />
         ) : (
         <>
         {!locked && q.multi_select && (

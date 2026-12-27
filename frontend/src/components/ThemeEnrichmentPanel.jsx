@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Music2, Loader2, AlertCircle, Sparkles, Search, Play, Square, Layers, ChevronDown } from 'lucide-react';
+import { Music2, Loader2, AlertCircle, Sparkles, Search, Layers, ChevronDown } from 'lucide-react';
 // Film-Themes pipeline (movies): seed coverage → (1) theme identified (Seed/KI) → (2) iTunes
 // preview. Wires the backend enrichment API:
 //   GET  /api/themes/status          — two-stage totals + seed diagnostics (polled)
@@ -7,6 +7,7 @@ import { Music2, Loader2, AlertCircle, Sparkles, Search, Play, Square, Layers, C
 //   POST /api/themes/enrich          — identify themes for N (or "all") uncached movies
 //   POST /api/themes/retry-previews  — keyless: re-find previews for themes that lack one
 import { getThemeStatus, startThemeEnrich, retryThemePreviews, getThemeSample } from '../api';
+import ThemeSample from './ThemeSample';
 
 const POLL_MS = 2500;
 const BATCH = 200;
@@ -25,12 +26,8 @@ export default function ThemeEnrichmentPanel() {
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
-  const [sample, setSample] = useState(null);  // {title, composer, theme_title}
-  const [sampleErr, setSampleErr] = useState('');
-  const [playing, setPlaying] = useState(false); // is the Hörprobe currently playing?
   const pollRef = useRef(null);
   const aliveRef = useRef(true);
-  const audioRef = useRef(null);
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
@@ -65,7 +62,7 @@ export default function ThemeEnrichmentPanel() {
         if (alive) setLoading(false);
       }
     })();
-    return () => { alive = false; aliveRef.current = false; stopPolling(); if (audioRef.current) audioRef.current.pause(); };
+    return () => { alive = false; aliveRef.current = false; stopPolling(); };
   }, [startPolling, stopPolling]);
 
   const runAction = async (fn) => {
@@ -87,28 +84,6 @@ export default function ThemeEnrichmentPanel() {
     }
   };
 
-  const playSample = async () => {
-    setSampleErr('');
-    try {
-      const s = await getThemeSample();
-      setSample(s);
-      if (audioRef.current && s.preview_url) {
-        audioRef.current.src = s.preview_url;
-        audioRef.current.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
-      }
-    } catch (e) {
-      setSample(null);
-      setSampleErr(e.status === 404 ? 'Noch keine Hörprobe vorhanden.' : (e.message || 'Fehler'));
-    }
-  };
-
-  // Stop the Hörprobe: pause + rewind so the next play starts fresh.
-  const stopSample = () => {
-    const a = audioRef.current;
-    if (a) { a.pause(); a.currentTime = 0; }
-    setPlaying(false);
-  };
-
   const running = Boolean(status?.running);
   const total = status?.total_movies || 0;
   const identified = status?.theme_identified || 0;
@@ -128,8 +103,6 @@ export default function ThemeEnrichmentPanel() {
       <p className="text-xs text-zinc-500 mb-3">
         Pipeline: vor-gescannter Seed → Theme erkannt (Seed/KI) → spielbare iTunes-Hörprobe.
       </p>
-
-      <audio ref={audioRef} className="hidden" onEnded={() => setPlaying(false)} />
 
       {loading ? (
         <div className="flex items-center gap-2 text-zinc-400 text-sm"><Loader2 className="w-4 h-4 animate-spin" /> Lädt…</div>
@@ -157,32 +130,11 @@ export default function ThemeEnrichmentPanel() {
           <Bar value={previews} total={total} />
           <div className="text-[11px] text-zinc-500 mt-1 tabular-nums">{withoutPreview} ohne Hörprobe</div>
 
-          {/* Hear a sample — play + Stop in one row */}
-          <div className="flex items-center gap-2 mt-3">
-            <button
-              type="button"
-              onClick={playSample}
-              className="flex-1 min-h-[44px] px-4 rounded-xl bg-zinc-800 text-amber-300 font-medium flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-            >
-              <Play className="w-4 h-4 fill-amber-300" /> Hörprobe testen
-            </button>
-            <button
-              type="button"
-              onClick={stopSample}
-              disabled={!playing}
-              aria-label="Stopp"
-              className="w-12 min-h-[44px] shrink-0 rounded-xl bg-zinc-700 text-zinc-100 flex items-center justify-center active:scale-[0.98] transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Square className="w-4 h-4 fill-current" />
-            </button>
-          </div>
-          {sample && (
-            <div className="mt-2 text-xs text-zinc-400 text-center truncate">
-              ♪ {[sample.theme_title, sample.composer].filter(Boolean).join(' · ')}
-              {sample.title ? ` — ${sample.title}` : ''}
-            </div>
-          )}
-          {sampleErr && <div className="mt-2 text-xs text-zinc-500 text-center">{sampleErr}</div>}
+          <ThemeSample
+            fetchSample={getThemeSample}
+            srcOf={(m) => m.preview_url}
+            caption={(m) => `${[m.theme_title, m.composer].filter(Boolean).join(' · ')}${m.title ? ` — ${m.title}` : ''}`}
+          />
 
           {statusError && (
             <div className="mt-3 p-3 rounded-xl bg-rose-500/15 text-rose-200 text-xs flex items-start gap-2">

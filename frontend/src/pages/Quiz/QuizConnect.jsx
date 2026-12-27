@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'lucide-react';
 import { OPTIONS_BLUR_NAME_BANDS, connectionKey } from './util';
 import { renderRedactedPlot } from './redact';
+import NameBands from './NameBands';
 import Fireworks from '../../components/Fireworks';
 import { usePrefs } from '../../usePrefs';
 
@@ -82,12 +83,7 @@ function ConnectItem({ item, relation, state, posterW, chipRef }) {
         ) : (
           <div className="absolute inset-0 flex items-center justify-center"><User className="w-1/3 h-1/3 text-zinc-600" /></div>
         )}
-        {bands && (
-          <>
-            <div className="absolute inset-x-0 top-0 pointer-events-none" style={{ height: '13%', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', background: 'linear-gradient(to bottom, rgba(9,9,11,0.5), rgba(9,9,11,0))' }} />
-            <div className="absolute inset-x-0 bottom-0 pointer-events-none" style={{ height: '13%', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', background: 'linear-gradient(to top, rgba(9,9,11,0.5), rgba(9,9,11,0))' }} />
-          </>
-        )}
+        {bands && <NameBands />}
       </div>
     );
   }

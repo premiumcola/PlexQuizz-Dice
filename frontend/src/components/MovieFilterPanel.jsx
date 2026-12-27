@@ -1,25 +1,22 @@
 import { Tag, Eye, EyeOff, Check, Calendar, Clock, ShieldAlert, Star, X } from 'lucide-react';
 import { HistogramRange } from './HistogramRange';
 import GenrePicker from './GenrePicker';
-import { FSK_VALUES, formatRuntime, genreSummary } from './movieFilters';
+import { FSK_VALUES, RUNTIME_MIN_BOUND, RUNTIME_MAX_BOUND, formatRuntime, genreSummary } from './movieFilters';
 
 const ACCENT = '#f5a623';
 
 // The shared filter controls (genre, seen/unseen, year, runtime, FSK, rating + reset), reused by the
-// dice page AND the quiz pre-filter so both stay in sync. Fully controlled: the caller owns the state
-// (via useMovieFilters or its own) and the scroll/collapse chrome around this panel. `highlightSection`
-// pulses one section (used by the dice funnel's "jump to stage"); omit it elsewhere.
-export default function MovieFilterPanel({
-  movies,
-  genreGroups, setGenreGroups, allGenres,
-  watched, setWatched,
-  yearBounds, effYearMin, effYearMax, setYearMin, setYearMax,
-  runtimeMin, runtimeMax, setRuntimeMin, setRuntimeMax, RUNTIME_MIN_BOUND, RUNTIME_MAX_BOUND,
-  fskMin, fskMax, setFskMin, setFskMax,
-  ratingMin, ratingMax, setRatingMin, setRatingMax,
-  onReset,
-  highlightSection = null,
-}) {
+// dice page AND the quiz pre-filter so both stay in sync. Fully controlled: `filters` is the object
+// from useMovieFilters; the caller owns the scroll/collapse chrome around this panel.
+// `highlightSection` pulses one section (used by the dice funnel's "jump to stage").
+export default function MovieFilterPanel({ movies, filters, highlightSection = null }) {
+  const {
+    genreGroups, setGenreGroups, allGenres, watched, setWatched,
+    yearBounds, effYearMin, effYearMax, setYearMin, setYearMax,
+    runtimeMin, runtimeMax, setRuntimeMin, setRuntimeMax,
+    fskMin, fskMax, setFskMin, setFskMax,
+    ratingMin, ratingMax, setRatingMin, setRatingMax, reset,
+  } = filters;
   const selectedFlat = genreGroups.flat();
   const sectionClass = (id) => (highlightSection === id ? 'filter-pulse' : undefined);
 
@@ -148,7 +145,7 @@ export default function MovieFilterPanel({
         />
       </div>
 
-      <button onClick={onReset}
+      <button onClick={reset}
         className="w-full min-h-[44px] py-2 rounded-xl bg-zinc-800/60 text-zinc-300 text-sm font-medium ring-1 ring-zinc-800 active:scale-[0.98] transition-transform flex items-center justify-center gap-2">
         <X className="w-3.5 h-3.5" /> Filter zurücksetzen
       </button>

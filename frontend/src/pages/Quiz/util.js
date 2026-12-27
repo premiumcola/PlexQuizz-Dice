@@ -1,5 +1,19 @@
 export const fmt = (n) => (n ?? 0).toLocaleString('de-DE');
 
+// Seconds as "MM:SS".
+export function mmss(secs) {
+  const s = Math.max(0, Math.round(secs || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export const SIZES = [20, 50, 100]; // questions per round
+export const DIFFS = [
+  { v: 'easy', label: '🟢 Leicht' },
+  { v: 'medium', label: '🟡 Mittel' },
+  { v: 'hard', label: '🔴 Schwer' },
+  { v: 'mixed', label: '🎲 Mixed' },
+];
+
 export function relativeDate(iso) {
   if (!iso) return '';
   const then = new Date(iso);
