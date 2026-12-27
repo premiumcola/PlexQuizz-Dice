@@ -14,13 +14,14 @@ from services import DATA_DIR, settings_store
 from plex_client import _lan_link_base
 from stats.clients import Seerr, ServiceError, Tautulli, find
 from stats.history import History
-from stats.viewing import compare, summarize
+from stats.viewing import compare, minutes_by_user, summarize
 from stats.wishes import Wishes
 
 logger = logging.getLogger(__name__)
 
 _SYNC_INTERVAL = 30 * 60
 _USERS_TTL = 600
+_USAGE_DAYS = 30
 
 _history = History()
 _wishes = Wishes(os.path.join(DATA_DIR, "wishes.json"))
@@ -75,6 +76,16 @@ def users() -> List[Dict[str, Any]]:
     if not errors:
         _users_cache.update(at=time.monotonic(), source=source, users=result)
     return result
+
+
+def users_by_usage() -> List[Dict[str, Any]]:
+    """Everyone, most watched time in the last month first; equal times stay in name order."""
+    people = users()
+    try:
+        minutes = minutes_by_user(_history.rows(_config("tautulli")), _USAGE_DAYS)
+    except ServiceError:
+        return people  # without a history the names still have an order
+    return sorted(people, key=lambda u: -minutes.get(u["id"], 0.0))
 
 
 def _web_url(value: Optional[str]) -> str:

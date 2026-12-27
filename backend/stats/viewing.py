@@ -71,6 +71,16 @@ def _posters(play: Dict[str, Any]) -> List[str]:
     return [f"/api/stats/thumb/{key}"] if key else []
 
 
+def minutes_by_user(plays: List[Dict[str, Any]], days: int, now: Optional[datetime] = None) -> Dict[str, float]:
+    """Watched minutes per user id in the last ``days`` days."""
+    first = _range_start(days, now or datetime.now(ZONE)).timestamp()
+    out: Dict[str, float] = defaultdict(float)
+    for play in plays:
+        if play["at"] >= first:
+            out[play["user"]] += play["seconds"] / 60
+    return out
+
+
 def summarize(plays: List[Dict[str, Any]], days: int, machine_id: Optional[str],
               users: Optional[List[Dict[str, Any]]] = None,
               now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -88,7 +98,6 @@ def summarize(plays: List[Dict[str, Any]], days: int, machine_id: Optional[str],
     weekdays = {kind: [0.0] * 7 for kind in _KINDS}
     active = set()
     by_title: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    by_user: Dict[str, float] = defaultdict(float)
     for play in current:
         for at, minutes in _slices(play):
             day = at.date()
@@ -99,9 +108,7 @@ def summarize(plays: List[Dict[str, Any]], days: int, machine_id: Optional[str],
             hours[play["type"]][at.hour] += minutes
             weekdays[play["type"]][at.weekday()] += minutes
             active.add(day.isoformat())
-        minutes = play["seconds"] / 60
-        by_user[play["user"]] += minutes
-        _add_title(by_title, play, minutes, machine_id)
+        _add_title(by_title, play, play["seconds"] / 60, machine_id)
 
     finished = {(*_title_key(p), p["season"], p["episode"]) for p in current if p["watched"]}
     for date, titles in bar_titles.items():
@@ -124,6 +131,7 @@ def summarize(plays: List[Dict[str, Any]], days: int, machine_id: Optional[str],
         "recent": _recent(current, machine_id),
     }
     if users is not None:
+        by_user = minutes_by_user(current, days, now)
         ranked = [{**u, "minutes": by_user.get(u["id"], 0.0)} for u in users]
         result["users"] = sorted((u for u in ranked if u["minutes"] >= 1), key=lambda u: -u["minutes"])
     return result

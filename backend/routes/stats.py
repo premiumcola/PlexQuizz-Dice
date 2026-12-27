@@ -40,7 +40,7 @@ def _requested_user() -> tuple[bool, Optional[str]]:
 def list_users():
     if not current_user()["is_admin"]:
         return jsonify({"error": "Nur für den Admin"}), 403
-    return jsonify({"users": service.users()})
+    return jsonify({"users": service.users_by_usage()})
 
 
 @bp.get("/viewing")
