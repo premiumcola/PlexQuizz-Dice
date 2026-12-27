@@ -7,10 +7,10 @@ export const SHOW = '#3987e5';
 
 // The phone app takes plex:// links; a desktop browser may have no handler for them, so it gets
 // the hosted web app, which also works away from the LAN.
-export function plexHref({ machine_id: machine, rating_key: key, type, plex_type: plexType }) {
+export function plexHref({ machine_id: machine, rating_key: key, show_key: showKey, type }) {
   if (!machine || !key) return null;
   if (window.matchMedia('(pointer: coarse)').matches) {
-    return plexAppUrl(machine, key, plexType || (type === 'show' ? 2 : 1));
+    return plexAppUrl(machine, showKey || key, type === 'show');
   }
   return `https://app.plex.tv/desktop/#!/server/${machine}/details?key=${encodeURIComponent(`/library/metadata/${key}`)}`;
 }

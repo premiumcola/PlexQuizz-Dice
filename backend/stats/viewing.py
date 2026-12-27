@@ -206,6 +206,6 @@ def _recent(plays: List[Dict[str, Any]], machine_id: Optional[str]) -> List[Dict
                 "id": ident, "title": play["title"], "type": play["type"], "posters": _posters(play),
                 "episode": episode, "percent": percent, "at": play["at"],
                 "machine_id": machine_id, "rating_key": play["key"],
-                "plex_type": 4 if play["type"] == "show" else 1,
+                "show_key": play["show_key"],
             }
     return list(out.values())

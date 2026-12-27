@@ -757,8 +757,7 @@ export default function Dice({ onNeedSettings }) {
                     // plex:// deep link — never a browser or the "#!/server/.../details" web route,
                     // which makes the desktop app throw "Etwas ist schief gelaufen". The SAME trigger
                     // works on every platform: a plain location assignment hands the URL to the OS
-                    // scheme handler (window.open can leave a blank tab and may not fire it). type 1
-                    // = movie (PlexDice is movies). Gated on the local server id + ratingKey.
+                    // scheme handler (window.open can leave a blank tab and may not fire it). Gated on the local server id + ratingKey.
                     const plexUrl = plexAppUrl(picked.machineIdentifier, picked.ratingKey);
                     if (!plexUrl) return null;
                     return (
