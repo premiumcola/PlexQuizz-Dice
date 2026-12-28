@@ -1,13 +1,13 @@
-<p align="center"><img src="docs/readme/hero.svg" width="100%" alt="Plex Stats, Dice &amp; Quiz on a cinema screen, with the orange logo die"></p>
+<p align="center"><img src="docs/readme/hero.svg" width="100%" alt="Plex Stats, Dice &amp; Quiz: a row of red cinema seats, the logo die sits in one of them"></p>
 
-<p align="center"><b>What have we watched, what do we watch tonight, and who knows it best?</b><br>
-One app for your phone's home screen, fed live by your own Plex server.</p>
+A small web app for your own Plex server. It shows what you have watched and wished for, picks a film
+when nobody can decide, and turns the library into a quiz.
 
 <table>
 <tr>
-<td width="33%"><img src="docs/readme/mode-stats.svg" width="100%" alt="Stats: a film reel drawn as a 24-hour viewing clock"></td>
-<td width="33%"><img src="docs/readme/mode-dice.svg" width="100%" alt="Dice: a slot machine whose reels show film posters"></td>
-<td width="33%"><img src="docs/readme/mode-quiz.svg" width="100%" alt="Quiz: three players at buzzers on a game show stage"></td>
+<td width="33%"><img src="docs/readme/mode-stats.svg" width="100%" alt="Stats: ticket stubs stacked into a bar chart"></td>
+<td width="33%"><img src="docs/readme/mode-dice.svg" width="100%" alt="Dice: a film strip with a die face in every frame"></td>
+<td width="33%"><img src="docs/readme/mode-quiz.svg" width="100%" alt="Quiz: a question mark made of film, its dot is a buzzer"></td>
 </tr>
 <tr>
 <td valign="top">Your Seerr wishes: ready, started, watched, on the way or gone. Plus when and what you watch.</td>
@@ -16,13 +16,11 @@ One app for your phone's home screen, fed live by your own Plex server.</p>
 </tr>
 </table>
 
-<img src="docs/readme/app-render.webp" width="100%" alt="Three phones on a stage showing Stats, Dice and Quiz, surrounded by dice, popcorn and film posters">
+<img src="docs/readme/app-render.webp" width="100%" alt="Three phones lying on a table with Stats, Dice and Quiz, next to two cinema tickets">
 
 <sub>Every film, person and number in these pictures is invented. The app's interface is in German.</sub>
 
 ## Quick start
-
-<img src="docs/readme/quickstart.svg" width="100%" alt="Cinema ticket with three steps: connect Plex, choose libraries, roll">
 
 ```bash
 cp .env.example .env
@@ -33,7 +31,7 @@ Open <http://localhost:8090> and go to the settings:
 
 1. **Plex:** tap **Mit Plex anmelden**, pick your server, then **Verbindung testen** and save.
 2. **Bibliotheken:** select your film libraries and tap **Bibliotheken synchronisieren**.
-3. **Dice:** roll. 🎲
+3. **Dice:** roll.
 
 Do this right after the first start: the settings are open until Plex is connected. From then
 on only the owner of the Plex server can change them. To install the app on a phone, open it in the
@@ -65,7 +63,7 @@ Times use `TZ` (default `Europe/Berlin`).
 
 ## How it works
 
-<img src="docs/readme/how-it-works.svg" width="100%" alt="Film strip: Plex, Tautulli and Seerr feed PlexDice, which projects onto your phone">
+<img src="docs/readme/how-it-works.svg" width="100%" alt="Plex, Tautulli and Seerr feed PlexDice, which shows the result on your phone">
 
 | Part | Built with |
 | --- | --- |
