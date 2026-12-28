@@ -1,11 +1,15 @@
 name: Build and push image
 
-# Build the Docker image on every push to main and publish it to GHCR.
+# Build the Docker image on every push to main that touches the app and publish it to GHCR.
 # Watchtower on the Unraid server watches :latest and auto-deploys new images.
 on:
   push:
     branches:
       - main
+    # Texts and README pictures are not part of the image.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
 
 # GITHUB_TOKEN needs write access to packages to push to GHCR — no manual PAT.
 permissions:

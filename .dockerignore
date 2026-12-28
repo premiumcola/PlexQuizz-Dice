@@ -14,6 +14,7 @@ data/
 .git
 .gitignore
 reference/
+docs/
 *.md
 
 # Editor

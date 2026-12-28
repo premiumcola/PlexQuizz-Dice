@@ -1,150 +1,125 @@
-# Plex Stats, Dice & Quiz 📊🎲🎯
+<p align="center"><img src="docs/readme/hero.svg" width="100%" alt="Plex Stats, Dice &amp; Quiz on a cinema screen, with the orange logo die"></p>
 
-Plex Stats, Dice & Quiz has three modes built on your Plex library: a **Würfeln** dice
-roller that picks a random movie from filters you control — genre, year,
-runtime, FSK and rating — with a slot-machine roll and one-tap deep links to
-play it in Plex; a **Quiz** game mode (cover→title, actor→movie,
-movie→actor, plot→movie) with rounds, scoreboard and group photos; and personal **Stats** (your Seerr
-wishes and your viewing habits from Tautulli). It's a PWA,
-so you can install it on your iPhone or Android home screen. The catalog is
-fetched live from your Plex server via API.
+<p align="center"><b>What have we watched, what do we watch tonight, and who knows it best?</b><br>
+One app for your phone's home screen, fed live by your own Plex server.</p>
 
-(The repo, Docker container and `/data` layout keep the original `plexdice`
-name — only the display name changed.)
+<table>
+<tr>
+<td width="33%"><img src="docs/readme/mode-stats.svg" width="100%" alt="Stats: a film reel drawn as a 24-hour viewing clock"></td>
+<td width="33%"><img src="docs/readme/mode-dice.svg" width="100%" alt="Dice: a slot machine whose reels show film posters"></td>
+<td width="33%"><img src="docs/readme/mode-quiz.svg" width="100%" alt="Quiz: three players at buzzers on a game show stage"></td>
+</tr>
+<tr>
+<td valign="top">Your Seerr wishes: ready, started, watched, on the way or gone. Plus when and what you watch.</td>
+<td valign="top">Filter by genre, year, runtime, age rating and score, roll, and open the film in Plex with one tap.</td>
+<td valign="top">Posters, genres, casts, plots, series and theme tunes. With rounds, scoreboard and a group photo.</td>
+</tr>
+</table>
 
-## Quick start (local, Docker)
+<img src="docs/readme/app-render.webp" width="100%" alt="Three phones on a stage showing Stats, Dice and Quiz, surrounded by dice, popcorn and film posters">
+
+<sub>Every film, person and number in these pictures is invented. The app's interface is in German.</sub>
+
+## Quick start
+
+<img src="docs/readme/quickstart.svg" width="100%" alt="Cinema ticket with three steps: connect Plex, choose libraries, roll">
 
 ```bash
-cp .env.example .env          # optional: pre-fill PLEX_URL/PLEX_TOKEN
+cp .env.example .env
 docker compose up --build -d
-docker logs plexdice --tail 50
 ```
 
-Then open <http://localhost:8090> and go to **Einstellungen → Plex**:
+Open <http://localhost:8090> and go to the settings:
 
-1. Paste your **Plex token** and tap the server button to load your servers.
-2. Pick a server (host/port/SSL auto-fill), tap **Verbindung testen**, then **Speichern**.
-3. Switch to **Bibliotheken**, select your movie libraries, and tap
-   **Bibliotheken synchronisieren**.
-4. Go back to **Würfeln** and roll. 🎬
+1. **Plex:** tap **Mit Plex anmelden**, pick your server, then **Verbindung testen** and save.
+2. **Bibliotheken:** select your film libraries and tap **Bibliotheken synchronisieren**.
+3. **Dice:** roll. 🎲
 
-You can also pre-seed the connection by filling `PLEX_URL` and `PLEX_TOKEN`
-in `.env` before the first start — the settings page works either way.
+Do this right after the first start: the settings are open until Plex is connected. From then
+on only the owner of the Plex server can change them. To install the app on a phone, open it in the
+browser and add it to the home screen.
 
-### Stats (Tautulli + Seerr)
+<details>
+<summary><b>Connect Plex without signing in</b></summary>
+<br>
 
-Sign in with the Plex account that owns the server, open **Einstellungen →
-Dienste** and enter address and API key of Tautulli and Seerr once. Everyone
-else with access to the server just signs in with Plex and sees their own data;
-the owner can look at every user. Wishes deleted in Seerr are remembered from
-the moment Seerr is connected. Times use `TZ` (default `Europe/Berlin`).
+Fill `PLEX_URL` and `PLEX_TOKEN` in `.env` before the first start.
+[Plex explains how to find the token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
+</details>
 
-### Movie info (keyless)
+## Stats
 
-The "Erzähl mir was über den Film" button needs **no API key**. It builds real
-facts (director, cast, writers, studio, country, collection, tagline, rating…)
-from the cached Plex metadata, and crawls a synopsis from German Wikipedia's
-public REST API per movie. Results are cached in `data/movie_info_cache.json`
-for 24h.
+<p align="center"><img src="docs/readme/stats-screens.webp" width="88%" alt="Three app screens: wishes, the viewing clock, and the overview of all users"></p>
 
-## Quick start (Unraid)
+Sign in with the Plex account that owns the server, open **Einstellungen → Dienste** and enter the
+API keys of Tautulli and Seerr once. The app looks for both addresses by itself.
 
-Unraid pulls the prebuilt image from GHCR (it does **not** build). Every push
-to `main` triggers a GitHub Action that builds the Dockerfile and publishes
-`ghcr.io/premiumcola/plexquizz-dice:latest` (plus a commit-sha tag), and
-Watchtower on the server auto-deploys it.
+- **Everyone sees their own data.** Friends with access to your server just sign in with Plex. How they
+  compare with the others is shown only as an anonymous average.
+- **The owner can look at every user**, sorted by viewing time in the last month.
+- **Deleted wishes stay visible.** Seerr forgets them, so the app remembers every wish from the moment
+  Seerr is connected.
+- **Two sources for what was watched.** Plex's own history fills the gaps in Tautulli's.
 
-**One-time setup on the Unraid host:**
-
-1. Authenticate to the private GHCR package so the image can be pulled. Use a
-   GitHub PAT with `read:packages`:
-
-   ```bash
-   docker login ghcr.io -u <github-user> -p <PAT-with-read:packages>
-   ```
-
-   This writes `~/.docker/config.json`, which both the manual pull and
-   Watchtower reuse. The PAT is **never** committed to the repo.
-
-2. Copy `docker-compose.unraid.yml` to the server, edit the placeholders:
-   - the `/data` mount → your appdata path (e.g.
-     `/mnt/user/appdata/plexdice/data`),
-   - `PLEX_URL` / `PLEX_TOKEN` (or leave them and configure via the settings
-     page at runtime).
-
-3. Start the stack:
-
-   ```bash
-   docker compose -f docker-compose.unraid.yml up -d
-   ```
-
-   This launches **plexdice** (host **8090 → 8080**) and a **watchtower**
-   service.
-
-**Auto-update loop:** Watchtower is label-scoped — it watches *only* the
-`plexdice` container (via the `com.centurylinklabs.watchtower.enable=true`
-label) and polls GHCR. When the GitHub Action publishes a new `:latest`,
-Watchtower pulls it and recreates the container automatically, so a `git push`
-to `main` is all it takes to ship.
-
-## Getting your Plex token
-
-See Plex's official guide:
-<https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/>
-
-The token is stored only in `data/settings.json` on the server and is never
-returned to the browser (the GET `/api/settings` response redacts it, and Plex
-thumbnails are proxied through the backend so the token never leaves it).
-
-## Quiz mode
-
-The **Quiz** tab is a group game built from the same Plex library. Set up a
-round (players, length, difficulty), then play through mixed question modes —
-cover→title, actor→movie, movie→actor, plot→movie, **series** questions, and
-audio **Hörprobe** theme samples — with a live scoreboard, leaderboard and
-optional group photos. Series posters and theme songs are scanned and cached
-in the background so questions load instantly.
-
-Theme-song enrichment (matching a movie/series to its main theme for the
-Hörprobe) is **optional** and only runs when an `ANTHROPIC_API_KEY` env var is
-set. Everything else in the quiz works without any API key.
+Times use `TZ` (default `Europe/Berlin`).
 
 ## How it works
 
-- **Backend** — Python 3.11 + Flask + [python-plexapi](https://github.com/pkkid/python-plexapi),
-  served by gunicorn. Stores everything as JSON in `/data` — `settings.json`,
-  `library_cache.json`, `series_cache.json`, `movie_info_cache.json`, theme
-  caches/seeds, and quiz state (leaderboard, players, history, stats).
-- **Frontend** — Vite + React + Tailwind, built to static files and served by
-  Flask in production (SPA fallback for client routes).
-- **Docker** — multi-stage build (Node builds the frontend, Python runtime
-  serves it).
+<img src="docs/readme/how-it-works.svg" width="100%" alt="Film strip: Plex, Tautulli and Seerr feed PlexDice, which projects onto your phone">
 
-### API
+| Part | Built with |
+| --- | --- |
+| Backend | Python 3.11, Flask, [python-plexapi](https://github.com/pkkid/python-plexapi), gunicorn |
+| Frontend | React, Vite, Tailwind, installable as a PWA |
+| Storage | Plain JSON files in `/data`, no database |
+| Delivery | One Docker image, built by GitHub Actions |
+
+**Keys stay on the server.** The Plex token and API keys are stored in `/data/settings.json`. They are never
+sent to the browser, and Plex images are passed through the backend.
+
+**No AI key needed.** Film facts come from your Plex metadata and German Wikipedia. Only the optional
+matching of theme tunes for the quiz uses an `ANTHROPIC_API_KEY`.
+
+<details>
+<summary><b>Run it on Unraid with automatic updates</b></summary>
+<br>
+
+Every push to `main` that changes the app builds `ghcr.io/premiumcola/plexquizz-dice:latest`, and Watchtower
+on the server picks it up.
+
+1. If the image is private for you, sign in with a GitHub token that has `read:packages`:
+   `docker login ghcr.io -u <github-user>`
+2. Copy `docker-compose.unraid.yml` to the server and set the `/data` path to your appdata folder. The file
+   brings its own Watchtower. Leave that service out if you already run one.
+3. Start it: `docker compose -f docker-compose.unraid.yml up -d`
+
+`/data` is the only thing worth backing up. It holds settings, caches, wishes and quiz results.
+</details>
+
+<details>
+<summary><b>API overview</b></summary>
+<br>
 
 | Method | Path | Purpose |
-| ------ | ---- | ------- |
-| GET  | `/api/library` | Cached movies (refresh-on-empty) |
-| POST | `/api/library/refresh` | Re-sync movies from Plex |
-| GET  | `/api/library/thumb/<key>` | Token-safe Plex poster/art proxy |
-| GET/POST | `/api/settings` | Read (redacted) / save settings |
-| POST | `/api/plex/discover` | List account servers from plex.tv |
-| POST | `/api/plex/test` | Test a connection, list movie sections |
-| GET  | `/api/plex/client-id` | Stable client id for Plex deep links |
-| POST | `/api/movie/info` | Keyless facts + Wikipedia synopsis (cached 24h) |
-| GET  | `/api/series/coverage` | Series scan status / coverage |
-| POST | `/api/series/rescan` | Re-scan series + theme assets |
-| POST | `/api/themes/enrich` | Optional theme-song enrichment (needs API key) |
-| GET  | `/api/quiz/question` | Next quiz question |
-| POST | `/api/quiz/answer` | Submit an answer, get score |
-| GET  | `/api/health` | Liveness check |
+| --- | --- | --- |
+| GET | `/api/library` | Cached films |
+| POST | `/api/library/refresh` | Sync films from Plex (owner) |
+| GET, POST | `/api/settings` | Read without secrets, save |
+| GET | `/api/auth/me` | Who is signed in |
+| GET | `/api/stats/wishes` | Wishes and their state |
+| GET | `/api/stats/viewing` | Viewing statistics for 7, 30 or 365 days |
+| GET | `/api/stats/users` | All users (owner) |
+| POST | `/api/movie/info` | Film facts and Wikipedia synopsis |
+| POST | `/api/quiz/round/new` | Start a quiz round |
+| GET | `/api/quiz/leaderboard` | Best results |
+| GET | `/api/series/coverage` | State of the series scan |
+| GET | `/api/health/build` | Running since |
+</details>
 
-(Quiz blueprints also expose session, leaderboard, photo and reveal
-endpoints under `/api/quiz/…`.)
+<details>
+<summary><b>Icons and names</b></summary>
+<br>
 
-## Icons
-
-App icons under `frontend/public/icons/` are pre-generated from `logo.svg`
-(isometric orange die with the Plex chevron). To regenerate after editing the
-SVG, render `logo.svg` to `icon-192.png`, `icon-512.png` and `icon-maskable.png`
-with any SVG rasterizer (e.g. `rsvg-convert`, Inkscape, or `@resvg/resvg-js`).
+The app icons in `frontend/public/icons/` are rendered from `logo.svg`: a die with bars for Stats, a question
+mark for Quiz and the Plex chevron. Repo, container and data folder keep the original name `plexdice`.
+</details>
