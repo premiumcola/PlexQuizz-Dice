@@ -118,6 +118,6 @@ on the server picks it up.
 <summary><b>Icons and names</b></summary>
 <br>
 
-The app icons in `frontend/public/icons/` are rendered from `logo.svg`: a die with bars for Stats, a question
+The app icons in `frontend/public/icons/` are rendered from `frontend/src/assets/logo.svg`: a die with bars for Stats, a question
 mark for Quiz and the Plex chevron. Repo, container and data folder keep the original name `plexdice`.
 </details>
